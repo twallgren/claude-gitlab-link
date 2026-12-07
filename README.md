@@ -211,7 +211,7 @@ The `defaultProblems` setting is gone: set the delivery of `pipeline_failed`, `c
 
 ## Settings
 
-Set these in `/config`, or under `pluginConfigs["gitlab-link"].options` in `~/.claude/settings.json`.
+Run `/gitlab-link-settings` to list them with their current values, and `/gitlab-link-settings name=value` to change one (several at once: `a=1 b=2`). This works everywhere, including the desktop app, whose plugin page has no settings menu. In the terminal, `/config` lists them too, with a picker for each delivery setting. They are stored under `pluginConfigs["gitlab-link@claude-gitlab-link"].options` in `~/.claude/settings.json`.
 
 | Setting | Default | What it sets |
 | --- | --- | --- |

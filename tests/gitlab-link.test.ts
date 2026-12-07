@@ -1512,3 +1512,52 @@ test('a merged MR with a comment wait is checked at the normal rate', async ($, 
   await t.change({ user_notes_count: 1 }, 76_000)
   expect(t.w.wakes.join('\n')).toContain('quick one')
 })
+
+test('/gitlab-link-settings lists the settings and changes them by name, held to each kind', async ($, on) => {
+  mock.store(on)
+  on('tool.register', (() => ({ value: {} })) as never)
+  on('command.register', ((_: unknown, e: { name: string }) => ({ value: { command: e.name } })) as never)
+  on('session.info', (() => ({ value: { transcriptPath: '/tmp/test-session.jsonl' } })) as never)
+  on('session.start', ((_: unknown, e: { cwd: string }) => ({ cwd: e.cwd })) as never)
+  const own = { plugin: 'gitlab-link@claude-gitlab-link', tier: 'user' }
+  const k = (f: string) => `gitlab-link@claude-gitlab-link.${f}`
+  const rows = [
+    { key: k('deliveryPipelineSucceeded'), label: 'x', kind: 'choice', value: 'quiet', options: ['always', 'quiet', 'off'], provider: own, isLocked: false },
+    { key: k('unlinkWhenDone'), label: 'x', kind: 'boolean', value: true, provider: own, isLocked: false },
+    { key: k('intervalSeconds'), label: 'x', kind: 'number', value: 60, provider: own, isLocked: false },
+    { key: k('ignoredUsers'), label: 'x', kind: 'text', value: '{"all":["@me"]}', provider: own, isLocked: false },
+    { key: 'theme', label: 'Theme', kind: 'choice', value: 'dark', options: ['dark'], provider: { plugin: 'engine', tier: 'core' }, isLocked: false },
+  ]
+  const sets: { key: string; value: unknown }[] = []
+  on('config.list', (() => ({ value: rows })) as never)
+  on('config.set', ((_: unknown, e: { key: string; value: unknown }) => {
+    sets.push({ key: e.key, value: e.value })
+    return e.value === 5 ? { deny: 'too small' } : { value: e.value }
+  }) as never)
+  await start($)
+  const run = async (args: string) =>
+    String(((await $.command.run({ command: 'gitlab-link-settings', args } as never)) as { text?: string }).text)
+
+  const list = await run('')
+  expect(list).toContain('deliveryPipelineSucceeded = quiet  [always | quiet | off]')
+  expect(list).toContain('unlinkWhenDone = true')
+  expect(list).not.toContain('theme')
+
+  const out = await run('deliveryPipelineSucceeded=always unlinkWhenDone=false ignoredUsers={"all": []} intervalSeconds=5')
+  expect(sets).toEqual([
+    { key: k('deliveryPipelineSucceeded'), value: 'always' },
+    { key: k('unlinkWhenDone'), value: false },
+    { key: k('ignoredUsers'), value: '{"all": []}' },
+    { key: k('intervalSeconds'), value: 5 },
+  ])
+  expect(out).toContain('intervalSeconds: not changed (too small)')
+
+  sets.length = 0
+  const bad = await run('deliveryPipelineSucceeded=loud unlinkWhenDone=yes nope=1 theme=dark')
+  expect(sets).toEqual([])
+  expect(bad).toContain('takes always, quiet, off')
+  expect(bad).toContain('unlinkWhenDone takes true or false')
+  expect(bad).toContain('nope: no such setting')
+  expect(bad).toContain('theme: no such setting')
+  expect(await run('just words')).toContain('name=value')
+})

@@ -7,6 +7,7 @@ import type { ArmKind, DeliveryChoice, EventName } from '../types'
 import { ALL_EVENTS, CHOICES, checkIgnored, ISSUE_ARMS, MR_ARMS, PERSON_EVENTS } from './delivery'
 import { linkStatus, outageLine, quietText, wakeRow } from './format'
 import { restore, save } from './persist'
+import { settingsText } from './settings'
 import { deliver, linkAndCheck, listText, makeRuntime, tick, unarm, unlink, type LinkChanges } from './runtime'
 
 const P = 'gitlab-link'
@@ -137,6 +138,11 @@ export const register: Register = (on, options) => {
       description: 'Unlink a GitLab MR or issue from this session',
       argumentHint: '<MR or issue url | group/project!123 | group/project#45 | !123 | #45>',
     })
+    await $.command.register({
+      name: 'gitlab-link-settings',
+      description: "List or change gitlab-link's settings (works in the desktop app, which has no menu for them)",
+      argumentHint: '[name=value ...]',
+    })
     rt.sessionKey = (await $.session.info()).transcriptPath
     await restore($, rt.sessionKey)
     $.clock.every(TICK_MS, () => tick($, rt))
@@ -197,6 +203,8 @@ export const register: Register = (on, options) => {
     const r = await linkAndCheck($, rt, e.args, {}, undefined, true)
     return { text: 'error' in r ? r.error : r.text }
   })
+
+  on('command.run', { command: 'gitlab-link-settings' }, async ($, e) => ({ text: await settingsText($, P, e.args) }))
 
   on('command.run', { command: 'gitlab-unlink' }, async ($, e) => ({ text: await unlink($, rt, e.args) }))
 
