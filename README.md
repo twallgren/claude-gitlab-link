@@ -2,13 +2,22 @@
 
 # gitlab-link
 
-A Claude Code mod that links GitLab merge requests and issues to a session, on gitlab.com or any self-hosted GitLab, and wakes the session for the changes you choose. The session never has to poll.
+**Hand a merge request to Claude and get on with something else.** gitlab-link watches GitLab merge requests and issues for a Claude Code session and wakes the session when something happens that it should act on: a pipeline fails, a reviewer comments, the MR merges, a deploy finishes. Claude picks up from there, reading the failed job, answering the review or starting the next step, without you passing anything along.
 
-## Why
+It works with gitlab.com and self-hosted GitLab.
 
-Claude Code's built-in pull-request integration is GitHub-only, and the GitLab plugin in Anthropic's directory is a set of tools the model calls when it wants data: nothing tells a session that a pipeline failed or a reviewer commented. Without that, a session waiting on an MR either polls GitLab, spending a model turn on every check, or never hears about the change.
+## What it's for
 
-gitlab-link checks GitLab itself, inside Claude Code, without spending model tokens. For each kind of change you choose whether it wakes the session, is added quietly to the session's next message, or is dropped. Everything one check finds arrives together, and a band above the prompt shows each link where the app draws it.
+- **Fixing CI without watching it.** *"Push this and fix the pipeline if it fails."* The session is woken when the pipeline finishes, with the failed jobs named.
+- **Answering review.** A reviewer's comment wakes the session with its text, so Claude can work on it while you're away.
+- **Chaining steps across a merge.** *"When !42 is deployed to production, run the smoke test."*
+- **Following an issue.** Hear when it's commented on, closed, relabelled or gets a merge request.
+
+## Why not just ask Claude to check?
+
+Without it, Claude either polls GitLab, spending a paid model turn on every check and tying up the session while it does, or never hears about the change at all. Claude Code's built-in pull-request integration is GitHub-only, and the GitLab plugin in Anthropic's directory only answers when the model asks.
+
+gitlab-link does the checking itself, inside Claude Code, and costs no model tokens until something you care about happens. You decide what that is: each kind of change can wake the session, wait quietly for your next message, or be dropped, and your own actions are left out by default. Everything one check finds arrives in one wake, and a band above the prompt shows each link where the app draws it.
 
 ## Quick start
 
