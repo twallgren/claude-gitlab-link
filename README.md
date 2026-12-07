@@ -76,7 +76,7 @@ claude plugin uninstall gitlab-link@claude-gitlab-link
 
 The model gets these tools; people get `/gitlab-link [MR or issue]` and `/gitlab-unlink <MR or issue>`.
 
-An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. An issue is named the same way with `#`: its URL, `group/project#45` or `#45`; the tools take it as `issue` in place of `mr`. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
+An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. An issue is named the same way with `#`: its URL (`/-/issues/45` or `/-/work_items/45`), `group/project#45` or `#45`; the tools take it as `issue` in place of `mr`. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
 
 | Tool | What it does |
 | --- | --- |
