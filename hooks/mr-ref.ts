@@ -23,8 +23,8 @@ export async function parseMr(
   glabPath: string,
 ): Promise<MrRef | { error: string }> {
   const s = text.trim()
-  const url = s.match(/^https?:\/\/([^/]+)\/(.+?)\/-\/(merge_requests|issues)\/(\d+)/)
-  if (url) return { host: url[1]!, project: url[2]!, iid: Number(url[4]), ...(url[3] === 'issues' ? { kind: 'issue' as const } : {}) }
+  const url = s.match(/^https?:\/\/([^/]+)\/(.+?)\/-\/(merge_requests|issues|work_items)\/(\d+)/)
+  if (url) return { host: url[1]!, project: url[2]!, iid: Number(url[4]), ...(url[3] !== 'merge_requests' ? { kind: 'issue' as const } : {}) }
 
   const full = s.match(/^([\w.-]+(?:\/[\w.-]+)+)([!#])(\d+)$/)
   const bare = s.match(/^([!#]?)(\d+)$/)

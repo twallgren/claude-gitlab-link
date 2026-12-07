@@ -1496,3 +1496,10 @@ test('turning linked merge requests back on does not replay ones linked while of
   expect(t.w.wakes.length).toBe(1)
   expect(t.w.wakes[0]).toContain('!10 linked')
 })
+
+test('a work item URL links the issue', async ($, on) => {
+  const t = await issueAt($, on)
+  const r = await call($, 'gitlab_link_mr', { mr: 'https://gl.example.com:8443/grp/app/-/work_items/5' })
+  expect(String(r.result)).toContain('app#5 · opened')
+  expect(await t.status()).not.toContain('app!5')
+})

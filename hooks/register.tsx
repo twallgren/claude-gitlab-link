@@ -17,7 +17,7 @@ const TICK_MS = 15_000
 const KINDS: ArmKind[] = [...new Set([...MR_ARMS, ...ISSUE_ARMS])]
 const tool = <N extends string>(name: N) => ({ tool: `mcp__gitlab-link__${name}` as const })
 const mrProp = { type: 'string', description: 'A merge request: its URL, group/project!123, or !123 for this repository.' }
-const issueProp = { type: 'string', description: 'An issue, instead of mr: its URL, group/project#45, or #45 or 45 for this repository.' }
+const issueProp = { type: 'string', description: 'An issue, instead of mr: its URL (/-/issues/45 or /-/work_items/45), group/project#45, or #45 or 45 for this repository.' }
 
 /** The MR or issue a call names, as one reference. */
 function targetOf(i: { mr?: string; issue?: string }): string | { error: string } {
