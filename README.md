@@ -39,7 +39,7 @@ gitlab-link checks GitLab itself, inside Claude Code, without spending model tok
    </gitlab-mr-event>
    ```
 
-You can also link from the prompt yourself: `/gitlab-link <MR>` links one, and `/gitlab-link` with no argument lists the links.
+You can also link from the prompt yourself: `/gitlab-link <MR or issue>` links one, and `/gitlab-link` with no argument lists the links.
 
 ## Install
 
@@ -74,7 +74,7 @@ claude plugin uninstall gitlab-link@claude-gitlab-link
 
 ## Use
 
-The model gets these tools; people get `/gitlab-link [MR or issue]` and `/gitlab-unlink <MR or issue>`.
+The model gets these tools; people get `/gitlab-link [MR or issue]`, `/gitlab-unlink <MR or issue>` and [`/gitlab-link-settings`](#settings).
 
 An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. An issue is named the same way with `#`: its URL (`/-/issues/45` or `/-/work_items/45`), `group/project#45` or `#45`; the tools take it as `issue` in place of `mr`. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
 
@@ -83,21 +83,21 @@ An MR can be named by its URL, as `group/project!123`, or as `!123` for the sess
 | `gitlab_link` | Links an MR or issue and returns its status and how it behaves. On one already linked, changes its delivery, ignored users or unlinking. |
 | `gitlab_wake_on` | Adds a one-time wake for one condition. It leaves your delivery choices alone. If the condition is already met, the tool says so at once. |
 | `gitlab_cancel_wake` | Cancels a one-time wake by id, all of one kind, or all. |
-| `gitlab_unlink` | Unlinks an MR or issue. |
+| `gitlab_unlink` | Unlinks an MR or issue. Its one-time wakes, and any change found but not yet delivered, go with it. |
 | `gitlab_list_links` | Lists the links, how each behaves, their one-time wakes and any outage. |
 
-To change something for one MR, ask Claude: *"don't wake me for comments on this one"*, *"wake me just once more for a comment"*, *"keep it linked after it merges"*.
+To change something for one MR or issue, ask Claude: *"don't wake me for comments on this one"*, *"wake me just once more for a comment"*, *"keep it linked after it merges"*. Claude calls `gitlab_link` again on the linked one, which changes only what you asked for; there is no need to unlink first, and its one-time wakes and what it has already reported are kept. Setting an event back to `default` returns it to your settings.
 
 ### Delivery
 
-Each kind of change has a default in the settings, used for every linked MR unless you change it for a specific one.
+Each kind of change has a default in the [settings](#settings), used for every linked MR or issue unless you change it for a specific one.
 
 | Choice | What happens |
 | --- | --- |
 | **Always wake** (`always`) | Wakes the session each time. |
 | **Quiet** (`quiet`) | Added to your next message, without waking. |
 | **Off** (`off`) | Nothing. |
-| **Wake once** (`once`) | For a specific MR only. Wakes for the next change (not one already there), then goes back to the earlier choice; if that was "always", it becomes "quiet". |
+| **Wake once** (`once`) | For a specific MR or issue only. Wakes for the next change (not one already there), then goes back to the earlier choice; if that was "always", it becomes "quiet". |
 
 Whatever the choice, a one-time wake (`gitlab_wake_on`) wakes you once when its condition is met.
 
@@ -126,7 +126,7 @@ The `ignoredUsers` setting says whose changes you don't want to hear about. `@me
 }
 ```
 
-The keys are `all`, `comment`, `approved`, `merged`, `closed`, `reopened`, `labels`, `assignees` and `mr_linked`. A user is ignored for an event when listed under `all` or under that event. A specific MR can have its own lists; each replaces the default list under the same key. To hear when you merge but not your own comments, use `{"all":[],"comment":["@me"]}`.
+The keys are `all`, `comment`, `approved`, `merged`, `closed`, `reopened`, `labels`, `assignees` and `mr_linked`. A user is ignored for an event when listed under `all` or under that event. A specific MR or issue can have its own lists; each replaces the default list under the same key. To hear when you merge but not your own comments, use `{"all":[],"comment":["@me"]}`.
 
 - An ignored change neither wakes you nor is added quietly. Pipelines and conflicts are never ignored, even when your push caused them.
 - A one-time wake for a state (`merged`, `approved`, `closed`, `reopened`) fires whoever did it. A `comment` wake skips ignored users unless it names one with `from`.
@@ -205,14 +205,6 @@ A merged or closed MR that stays linked with no one-time wake on it is checked l
 - An outage is a host that stops answering. When one MR's checks fail while the host still answers, only that MR is retried less often, it shows `checks failing`, and a session with a one-time wake on it is woken once if that lasts an hour.
 - An MR that returns 404 is unlinked, once a second request confirms glab's login still works. One that returns 403 stays linked and the session is told once.
 
-## Upgrading from 0.6
-
-The settings were renamed in 0.7.0 so each says what it controls: `intervalSeconds` is now `checkSecondsOpen`, `mergedIntervalSeconds` is `checkSecondsFinished`, `maxBackoffSeconds` is `retryMaxSeconds`, `outageWakeMinutes` is `outageWakeAfterMinutes`, each `delivery…` setting is `mr…` (`deliveryComment` is `mrComment`), each `issueDelivery…` setting is `issue…` (`issueDeliveryLabels` is `issueLabels`), `unlinkWhenDone` is `mrUnlinkWhenDone` and `unlinkIssueWhenClosed` is `issueUnlinkWhenClosed`. A value saved under an old name is not carried over: set it again with `/gitlab-link-settings`. `ignoredUsers`, `deployTargets` and `glabPath` are unchanged.
-
-## Upgrading from 0.3
-
-The `defaultProblems` setting is gone: set the delivery of `pipeline_failed`, `conflict` and `closed` instead. Comments, approvals, merges and reopening now wake the session by default, and your own are ignored. An MR linked earlier keeps any problem wake you had turned off for it as quiet.
-
 ## Settings
 
 Run `/gitlab-link-settings` to list them with their current values, and `/gitlab-link-settings name=value` to change one (several at once: `a=1 b=2`). This works everywhere, including the desktop app, whose plugin page has no settings menu. In the terminal, `/config` lists them too, with a picker for each delivery setting. They are stored under `pluginConfigs["gitlab-link@claude-gitlab-link"].options` in `~/.claude/settings.json`.
@@ -235,7 +227,7 @@ Run `/gitlab-link-settings` to list them with their current values, and `/gitlab
 
 ## Troubleshooting
 
-If glab is missing or not logged in, linking and arming are refused with the steps to fix it, and nothing is left linked. Claude passes those steps on, and can offer to install glab. Logging in is yours to do, because it uses your token. If a login fails later, for example because a token expired, checks pause without waking the session. The band shows the fix command, and Claude is told on its next turn.
+If glab is missing or not logged in, linking and adding a one-time wake are refused with the steps to fix it, and nothing is left linked. Claude passes those steps on, and can offer to install glab. Logging in is yours to do, because it uses your token. If a login fails later, for example because a token expired, checks pause without waking the session. The band shows the fix command, and Claude is told on its next turn.
 
 - **glab not found.** The desktop app often starts without your shell's `PATH`. Install glab (`brew install glab` on macOS), or set `glabPath` to its full path (`which glab`).
 - **Not logged in, or login rejected.** Run `glab auth login --hostname <host>`, then `glab auth status`. For a host with a port, keep the port: `glab auth login --hostname gitlab.example.com:8443`.
@@ -264,7 +256,7 @@ claude plugin validate .         # check the manifest and hooks module
 claude plugin test .             # run tests/ (GitLab is faked; no network)
 ```
 
-The hooks module is `hooks/register.tsx`, which wires the events. The checking loop is in `hooks/runtime.ts`, one MR's check in `hooks/check.ts`, and the GitLab calls in `hooks/glab.ts`.
+The hooks module is `hooks/register.tsx`, which wires the events. The checking loop is in `hooks/runtime.ts`, one MR's or issue's check in `hooks/check.ts`, the delivery rules in `hooks/delivery.ts`, `/gitlab-link-settings` in `hooks/settings.ts`, and the GitLab calls in `hooks/glab.ts`.
 
 ## Issues and contributing
 
@@ -276,6 +268,18 @@ Bug reports and pull requests are welcome at [github.com/twallgren/claude-gitlab
 - It runs only while the session's Claude Code process does. The desktop app stops idle sessions' processes when too many are open or memory is short, and while one is stopped nothing checks GitLab and nothing can wake it. Links and one-time wakes are saved, so the first check after the session resumes (when you or another session send it a message) catches up on everything that happened meanwhile.
 - It can't add to the desktop app's built-in pull-request features, which are GitHub-only.
 - It never approves, merges or runs jobs. The session does those with glab.
+
+## Upgrading from 0.7
+
+The tools were renamed in 0.8.0: `gitlab_link_mr` is now `gitlab_link`, `gitlab_wait_for` is `gitlab_wake_on`, `gitlab_unarm` is `gitlab_cancel_wake` (its `arm_id` is `wake_id`), `gitlab_unlink_mr` is `gitlab_unlink` and `gitlab_linked_mrs` is `gitlab_list_links`. A one-time wait is now called a one-time wake. Update any permission rule or instructions that name the old tools (`mcp__gitlab-link__gitlab_wait_for` and so on). Links and one-time wakes saved by earlier versions carry over.
+
+## Upgrading from 0.6
+
+The settings were renamed in 0.7.0 so each says what it controls: `intervalSeconds` is now `checkSecondsOpen`, `mergedIntervalSeconds` is `checkSecondsFinished`, `maxBackoffSeconds` is `retryMaxSeconds`, `outageWakeMinutes` is `outageWakeAfterMinutes`, each `delivery…` setting is `mr…` (`deliveryComment` is `mrComment`), each `issueDelivery…` setting is `issue…` (`issueDeliveryLabels` is `issueLabels`), `unlinkWhenDone` is `mrUnlinkWhenDone` and `unlinkIssueWhenClosed` is `issueUnlinkWhenClosed`. A value saved under an old name is not carried over: set it again with `/gitlab-link-settings`. `ignoredUsers`, `deployTargets` and `glabPath` are unchanged.
+
+## Upgrading from 0.3
+
+The `defaultProblems` setting is gone: set the delivery of `pipeline_failed`, `conflict` and `closed` instead. Comments, approvals, merges and reopening now wake the session by default, and your own are ignored. An MR linked earlier keeps any problem wake you had turned off for it as quiet.
 
 ## License
 
