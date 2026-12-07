@@ -1,8 +1,25 @@
 {
   "name": "gitlab-link",
-  "version": "0.8.1",
-  "description": "Link GitLab merge requests and issues (gitlab.com or self-hosted) to a session and choose which changes wake it.",
+  "displayName": "GitLab Link",
+  "version": "0.8.2",
+  "description": "Hand a GitLab merge request or issue to Claude and get on with something else: the session wakes when a pipeline fails, a reviewer comments, the MR merges or a deploy lands. gitlab.com or self-hosted.",
   "types": "./types/index.d.ts",
+  "author": {
+    "name": "Taylor Wallgren"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/twallgren/claude-gitlab-link",
+  "icon": "./.claude-plugin/icon.png",
+  "repository": "https://github.com/twallgren/claude-gitlab-link",
+  "keywords": [
+    "gitlab",
+    "merge-request",
+    "issues",
+    "ci",
+    "pipeline",
+    "code-review",
+    "notifications"
+  ],
   "userConfig": {
     "checkSecondsOpen": {
       "type": "number",
@@ -212,10 +229,5 @@
       "description": "Path to glab. Left as glab, the usual install folders are tried too.",
       "default": "glab"
     }
-  },
-  "author": {
-    "name": "Taylor Wallgren"
-  },
-  "license": "MIT",
-  "homepage": "https://github.com/twallgren/claude-gitlab-link"
+  }
 }

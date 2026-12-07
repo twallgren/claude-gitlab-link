@@ -6,8 +6,18 @@
   "plugins": [
     {
       "name": "gitlab-link",
-      "source": "./"
+      "source": "./",
+      "author": {
+        "name": "Taylor Wallgren"
+      },
+      "category": "development",
+      "tags": [
+        "gitlab",
+        "ci",
+        "code-review",
+        "notifications"
+      ]
     }
   ],
-  "description": "gitlab-link: link GitLab merge requests to a Claude Code session and wake it only on the events it waits for."
+  "description": "GitLab Link: hand GitLab merge requests and issues to a Claude Code session, which wakes when something happens that it should act on."
 }
