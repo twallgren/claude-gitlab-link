@@ -1,6 +1,6 @@
 {
   "name": "gitlab-link",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Link GitLab merge requests and issues (gitlab.com or self-hosted) to a session and choose which changes wake it.",
   "types": "./types/index.d.ts",
   "userConfig": {

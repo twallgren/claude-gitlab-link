@@ -38,7 +38,7 @@ export function splitPairs(args: string): { name: string; text: string }[] | { e
 export async function settingsText($: EngineInterface, plugin: string, args: string): Promise<string> {
   const rows = (await $.config.list()).filter(r => r.provider.plugin === plugin || r.provider.plugin.startsWith(`${plugin}@`))
   const usage = 'Change one with /gitlab-link-settings name=value (several at once: a=1 b=2).'
-  if (!args.trim()) return [`gitlab-link settings:`, ...rows.map(r => `  ${shown(r)}`), usage].join('\n')
+  if (!args.trim()) return [`settings:`, ...rows.map(r => `  ${shown(r)}`), usage].join('\n')
   const pairs = splitPairs(args)
   if ('error' in pairs) return `${pairs.error}\n${usage}`
   const out: string[] = []

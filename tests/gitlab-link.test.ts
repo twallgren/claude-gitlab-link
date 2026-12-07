@@ -1561,3 +1561,14 @@ test('/gitlab-link-settings lists the settings and changes them by name, held to
   expect(bad).toContain('theme: no such setting')
   expect(await run('just words')).toContain('name=value')
 })
+
+test('unlinking drops changes found for it that were not yet delivered', async ($, on) => {
+  const t = await linkedAt($, on, { unlink_when_done: false })
+  t.g.dropWakes = 1
+  await t.change({ state: 'closed', closed_by: { username: 'sam' } })
+  expect(t.w.wakes.length).toBe(0)
+  await call($, 'gitlab_unlink_mr', { mr: URL })
+  await t.clock.advance(300_000)
+  expect(t.w.wakes.length).toBe(0)
+  expect(await t.quietText()).not.toContain('app!7')
+})

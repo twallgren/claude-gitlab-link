@@ -439,6 +439,12 @@ async function unlinkInner($: EngineInterface, rt: Runtime, mrText: string): Pro
   const key = linkKey(ref)
   const had = (await read($, links))[key]
   await update($, links, all => without(all, key))
+  if (had) {
+    // Changes found before the unlink but not yet delivered are dropped with it.
+    const prefix = `${shortName(had)}: `
+    await update($, pendingWake, l => l.filter(x => !x.startsWith(prefix)))
+    await update($, quiet, l => l.filter(x => !x.startsWith(prefix)))
+  }
   return had ? `${shortName(ref)} unlinked.` : `${shortName(ref)} was not linked.`
 }
 
