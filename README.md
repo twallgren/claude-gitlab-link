@@ -151,7 +151,7 @@ A wait that can no longer fire, such as `approved` on a closed MR, is removed an
 
 ### Issues
 
-A linked issue works like an MR, with its own events and its own default delivery settings (`issueDelivery…`):
+A linked issue works like an MR, with its own events and its own default delivery settings (`issueComment` … `issueMrLinked`):
 
 | Event | Default |
 | --- | --- |
@@ -166,7 +166,7 @@ Each line names who made the change, so the ignored-user lists apply; `labels`, 
 
 One-time waits on an issue: `comment`, `closed`, `reopened`, `label` (with `label` set, that label being added, or removed with `action: removed`; without it, any label change), `assignees` and `mr_linked`.
 
-**Unlink issues after close** (`unlinkIssueWhenClosed`, on by default) works like the MR setting below.
+**Unlink issues after close** (`issueUnlinkWhenClosed`, on by default) works like the MR setting below.
 
 ### After a merge or close
 
@@ -205,6 +205,10 @@ A merged or closed MR that stays linked with nothing waiting on it is checked le
 - An outage is a host that stops answering. When one MR's checks fail while the host still answers, only that MR is retried less often, it shows `checks failing`, and a session with a one-time wait on it is woken once if that lasts an hour.
 - An MR that returns 404 is unlinked, once a second request confirms glab's login still works. One that returns 403 stays linked and the session is told once.
 
+## Upgrading from 0.6
+
+The settings were renamed in 0.7.0 so each says what it controls: `intervalSeconds` is now `checkSecondsOpen`, `mergedIntervalSeconds` is `checkSecondsFinished`, `maxBackoffSeconds` is `retryMaxSeconds`, `outageWakeMinutes` is `outageWakeAfterMinutes`, each `delivery…` setting is `mr…` (`deliveryComment` is `mrComment`), each `issueDelivery…` setting is `issue…` (`issueDeliveryLabels` is `issueLabels`), `unlinkWhenDone` is `mrUnlinkWhenDone` and `unlinkIssueWhenClosed` is `issueUnlinkWhenClosed`. A value saved under an old name is not carried over: set it again with `/gitlab-link-settings`. `ignoredUsers`, `deployTargets` and `glabPath` are unchanged.
+
 ## Upgrading from 0.3
 
 The `defaultProblems` setting is gone: set the delivery of `pipeline_failed`, `conflict` and `closed` instead. Comments, approvals, merges and reopening now wake the session by default, and your own are ignored. An MR linked earlier keeps any problem wake you had turned off for it as quiet.
@@ -215,17 +219,17 @@ Run `/gitlab-link-settings` to list them with their current values, and `/gitlab
 
 | Setting | Default | What it sets |
 | --- | --- | --- |
-| `intervalSeconds` | 60 | Seconds between checks of a linked open MR or issue. |
-| `mergedIntervalSeconds` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wait or "once" choice pending. |
-| `maxBackoffSeconds` | 600 | The longest wait between retries while GitLab is unreachable. |
-| `outageWakeMinutes` | 60 | How long an outage lasts before the one wake (only while a one-time wait is pending). |
-| `deliveryComment`, `deliveryApproved`, `deliveryMerged`, `deliveryClosed`, `deliveryReopened`, `deliveryConflict`, `deliveryPipelineFailed` | `always` | Default [delivery](#delivery) of each event: `always`, `quiet` or `off`. |
-| `deliveryPipelineSucceeded` | `quiet` | The same, for a successful pipeline. |
+| `checkSecondsOpen` | 60 | Seconds between checks of a linked open MR or issue. |
+| `checkSecondsFinished` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wait or "once" choice pending. |
+| `retryMaxSeconds` | 600 | The longest wait between retries while GitLab is unreachable. |
+| `outageWakeAfterMinutes` | 60 | How long an outage lasts before the one wake (only while a one-time wait is pending). |
+| `mrComment`, `mrApproved`, `mrMerged`, `mrClosed`, `mrReopened`, `mrConflict`, `mrPipelineFailed` | `always` | Default [delivery](#delivery) of each event: `always`, `quiet` or `off`. |
+| `mrPipelineSucceeded` | `quiet` | The same, for a successful pipeline. |
+| `mrUnlinkWhenDone` | `true` | [Unlink after merge or close](#after-a-merge-or-close). |
 | `ignoredUsers` | `{"all":["@me"]}` | Whose changes to [ignore](#ignored-users). |
-| `issueDeliveryComment`, `issueDeliveryClosed`, `issueDeliveryReopened` | `always` | Default delivery of each [issue](#issues) event. |
-| `issueDeliveryLabels`, `issueDeliveryAssignees`, `issueDeliveryMrLinked` | `quiet` | The same. |
-| `unlinkIssueWhenClosed` | `true` | Unlink a closed issue once no one-time wait remains. |
-| `unlinkWhenDone` | `true` | [Unlink after merge or close](#after-a-merge-or-close). |
+| `issueComment`, `issueClosed`, `issueReopened` | `always` | Default delivery of each [issue](#issues) event. |
+| `issueLabels`, `issueAssignees`, `issueMrLinked` | `quiet` | The same. |
+| `issueUnlinkWhenClosed` | `true` | Unlink a closed issue once no one-time wait remains. |
 | `deployTargets` | `{}` | Named deploy targets per project, as JSON (see above). |
 | `glabPath` | `glab` | The glab executable. Left as `glab`, `/opt/homebrew/bin` and `/usr/local/bin` are tried too. |
 

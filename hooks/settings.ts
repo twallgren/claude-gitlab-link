@@ -6,6 +6,7 @@ const field = (row: ConfigRow) => row.key.slice(row.key.lastIndexOf('.') + 1)
 
 const shown = (row: ConfigRow) =>
   `${field(row)} = ${typeof row.value === 'string' ? row.value || '(empty)' : JSON.stringify(row.value)}`
+  + `${row.label && row.label !== field(row) ? `  — ${row.label}` : ''}`
   + `${row.options ? `  [${row.options.join(' | ')}]` : ''}${row.isLocked ? '  (locked by policy)' : ''}`
 
 /** The value a row takes from typed text, or why it can't. */
@@ -27,7 +28,7 @@ function parse(row: ConfigRow, text: string): { value: boolean | number | string
 /** Splits `a=1 b={"x":[1, 2]}` into pairs; a value runs to the next ` name=`. */
 export function splitPairs(args: string): { name: string; text: string }[] | { error: string } {
   const starts = [...args.matchAll(/(?:^|\s)([A-Za-z][A-Za-z0-9]*)=/g)]
-  if (!starts.length) return { error: 'Write name=value, for example deliveryPipelineSucceeded=always.' }
+  if (!starts.length) return { error: 'Write name=value, for example mrPipelineSucceeded=always.' }
   if (args.slice(0, starts[0]!.index).trim()) return { error: `"${args.slice(0, starts[0]!.index).trim()}" is not name=value.` }
   return starts.map((m, i) => ({
     name: m[1]!,

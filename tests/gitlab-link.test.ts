@@ -410,7 +410,7 @@ test('approved waits for a person when no approvals are required', async ($, on)
   expect(w.wakes[0]).toContain('approved by reviewer')
 })
 
-test('an environment deploy with no job wakes at the normal rate with a tidy line', { options: { deliveryMerged: 'quiet' } }, async ($, on) => {
+test('an environment deploy with no job wakes at the normal rate with a tidy line', { options: { mrMerged: 'quiet' } }, async ($, on) => {
   const g = fakeGitlab()
   const clock = mock.clock(on, { now: 9_000_000 })
   const w = world(on, g)
@@ -514,7 +514,7 @@ test('a since that is not a time is refused', async ($, on) => {
   expect(denied(await call($, 'gitlab_wait_for', { mr: URL, condition: 'comment', since: 'yesterday' }))).toContain('since is not a time')
 })
 
-test('a comment read that fails is retried, not skipped', { options: { deliveryComment: 'quiet' } }, async ($, on) => {
+test('a comment read that fails is retried, not skipped', { options: { mrComment: 'quiet' } }, async ($, on) => {
   const g = fakeGitlab()
   const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
   const w = world(on, g)
@@ -697,7 +697,7 @@ test('after a failed deploy, re-arming waits for the retry', async ($, on) => {
   expect(w.wakes[1]).toContain('deployed production: success at m2')
 })
 
-test('a canceled deploy is not reported while a newer one is running', { options: { deliveryMerged: 'quiet' } }, async ($, on) => {
+test('a canceled deploy is not reported while a newer one is running', { options: { mrMerged: 'quiet' } }, async ($, on) => {
   const g = fakeGitlab()
   const clock = mock.clock(on, { now: 9_000_000 })
   const w = world(on, g)
@@ -939,7 +939,7 @@ test('quiet and off deliveries', async ($, on) => {
   expect(await t.quietText()).not.toContain('merged by')
 })
 
-test('a default from the settings applies, and "default" goes back to it', { options: { deliveryComment: 'off' } }, async ($, on) => {
+test('a default from the settings applies, and "default" goes back to it', { options: { mrComment: 'off' } }, async ($, on) => {
   const t = await linkedAt($, on)
   await t.say('sam', 'one')
   expect(t.w.wakes.length).toBe(0)
@@ -1015,7 +1015,7 @@ test('unlink_when_done given as text is understood', async ($, on) => {
   expect(t.linked).toContain('stays linked until you unlink it')
 })
 
-test('the unlinking default can be turned off in the settings', { options: { unlinkWhenDone: false } }, async ($, on) => {
+test('the unlinking default can be turned off in the settings', { options: { mrUnlinkWhenDone: false } }, async ($, on) => {
   const t = await linkedAt($, on)
   await t.change({ state: 'closed', closed_by: { username: 'sam' } })
   expect(await t.status()).toContain('app!7 · closed')
@@ -1388,7 +1388,7 @@ test('closing an issue wakes and unlinks it; your own close is silent', async ($
   expect(await t.status()).toContain('No MRs or issues are linked')
 })
 
-test('with issue unlinking off in the settings, a closed issue stays and hears comments', { options: { unlinkIssueWhenClosed: false } }, async ($, on) => {
+test('with issue unlinking off in the settings, a closed issue stays and hears comments', { options: { issueUnlinkWhenClosed: false } }, async ($, on) => {
   const t = await issueAt($, on)
   await t.change({ state: 'closed', closed_by: { username: 'claude-bot' } })
   expect(t.w.wakes.length).toBe(0)
@@ -1398,7 +1398,7 @@ test('with issue unlinking off in the settings, a closed issue stays and hears c
   expect(t.w.wakes.length).toBe(1)
 })
 
-test('issue delivery defaults come from their own settings', { options: { issueDeliveryComment: 'quiet', deliveryLabels: 'always' } }, async ($, on) => {
+test('issue delivery defaults come from their own settings', { options: { issueComment: 'quiet', mrLabels: 'always' } }, async ($, on) => {
   const t = await issueAt($, on)
   await t.say('sam', 'hello')
   expect(t.w.wakes.length).toBe(0)
@@ -1522,9 +1522,9 @@ test('/gitlab-link-settings lists the settings and changes them by name, held to
   const own = { plugin: 'gitlab-link@claude-gitlab-link', tier: 'user' }
   const k = (f: string) => `gitlab-link@claude-gitlab-link.${f}`
   const rows = [
-    { key: k('deliveryPipelineSucceeded'), label: 'x', kind: 'choice', value: 'quiet', options: ['always', 'quiet', 'off'], provider: own, isLocked: false },
-    { key: k('unlinkWhenDone'), label: 'x', kind: 'boolean', value: true, provider: own, isLocked: false },
-    { key: k('intervalSeconds'), label: 'x', kind: 'number', value: 60, provider: own, isLocked: false },
+    { key: k('mrPipelineSucceeded'), label: 'MR: pipeline succeeded', kind: 'choice', value: 'quiet', options: ['always', 'quiet', 'off'], provider: own, isLocked: false },
+    { key: k('mrUnlinkWhenDone'), label: 'x', kind: 'boolean', value: true, provider: own, isLocked: false },
+    { key: k('checkSecondsOpen'), label: 'x', kind: 'number', value: 60, provider: own, isLocked: false },
     { key: k('ignoredUsers'), label: 'x', kind: 'text', value: '{"all":["@me"]}', provider: own, isLocked: false },
     { key: 'theme', label: 'Theme', kind: 'choice', value: 'dark', options: ['dark'], provider: { plugin: 'engine', tier: 'core' }, isLocked: false },
   ]
@@ -1539,24 +1539,24 @@ test('/gitlab-link-settings lists the settings and changes them by name, held to
     String(((await $.command.run({ command: 'gitlab-link-settings', args } as never)) as { text?: string }).text)
 
   const list = await run('')
-  expect(list).toContain('deliveryPipelineSucceeded = quiet  [always | quiet | off]')
-  expect(list).toContain('unlinkWhenDone = true')
+  expect(list).toContain('mrPipelineSucceeded = quiet  — MR: pipeline succeeded  [always | quiet | off]')
+  expect(list).toContain('mrUnlinkWhenDone = true')
   expect(list).not.toContain('theme')
 
-  const out = await run('deliveryPipelineSucceeded=always unlinkWhenDone=false ignoredUsers={"all": []} intervalSeconds=5')
+  const out = await run('mrPipelineSucceeded=always mrUnlinkWhenDone=false ignoredUsers={"all": []} checkSecondsOpen=5')
   expect(sets).toEqual([
-    { key: k('deliveryPipelineSucceeded'), value: 'always' },
-    { key: k('unlinkWhenDone'), value: false },
+    { key: k('mrPipelineSucceeded'), value: 'always' },
+    { key: k('mrUnlinkWhenDone'), value: false },
     { key: k('ignoredUsers'), value: '{"all": []}' },
-    { key: k('intervalSeconds'), value: 5 },
+    { key: k('checkSecondsOpen'), value: 5 },
   ])
-  expect(out).toContain('intervalSeconds: not changed (too small)')
+  expect(out).toContain('checkSecondsOpen: not changed (too small)')
 
   sets.length = 0
-  const bad = await run('deliveryPipelineSucceeded=loud unlinkWhenDone=yes nope=1 theme=dark')
+  const bad = await run('mrPipelineSucceeded=loud mrUnlinkWhenDone=yes nope=1 theme=dark')
   expect(sets).toEqual([])
   expect(bad).toContain('takes always, quiet, off')
-  expect(bad).toContain('unlinkWhenDone takes true or false')
+  expect(bad).toContain('mrUnlinkWhenDone takes true or false')
   expect(bad).toContain('nope: no such setting')
   expect(bad).toContain('theme: no such setting')
   expect(await run('just words')).toContain('name=value')

@@ -52,9 +52,9 @@ const ISSUE_BUILT_IN: Partial<Record<EventName, DeliveryChoice>> = {
   comment: 'always', closed: 'always', reopened: 'always', labels: 'quiet', assignees: 'quiet', mr_linked: 'quiet',
 }
 
-/** The userConfig field that holds an event's default: deliveryPipelineFailed, issueDeliveryMrLinked. */
+/** The userConfig field that holds an event's default: mrPipelineFailed, issueMrLinked. */
 const optionName = (e: EventName, isIssue: boolean) =>
-  `${isIssue ? 'issueDelivery' : 'delivery'}${e.split('_').map(w => w[0]!.toUpperCase() + w.slice(1)).join('')}`
+  `${isIssue ? 'issue' : 'mr'}${e.split('_').map(w => w[0]!.toUpperCase() + w.slice(1)).join('')}`
 
 /** An ignored-users object as given in the settings or a tool call, or why it is wrong. */
 export function checkIgnored(value: unknown): { ignored: IgnoredUsers } | { error: string } {
@@ -96,8 +96,8 @@ export function readDefaults(options: Record<string, unknown>): Defaults & { err
   }
   return {
     delivery, issueDelivery, ignored, errors,
-    unlinkWhenDone: options.unlinkWhenDone !== false,
-    unlinkIssueWhenClosed: options.unlinkIssueWhenClosed !== false,
+    unlinkWhenDone: options.mrUnlinkWhenDone !== false,
+    unlinkIssueWhenClosed: options.issueUnlinkWhenClosed !== false,
   }
 }
 

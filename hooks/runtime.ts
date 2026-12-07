@@ -48,10 +48,10 @@ export function makeRuntime(options: PluginOptions): Runtime {
   const targets = parseTargets(String(options.deployTargets ?? '{}'))
   const { errors, ...defaults } = readDefaults(options as Record<string, unknown>)
   return {
-    intervalMs: num('intervalSeconds', 60) * 1000,
-    mergedMs: num('mergedIntervalSeconds', 300) * 1000,
-    maxBackoffMs: num('maxBackoffSeconds', 600) * 1000,
-    outageMs: num('outageWakeMinutes', 60) * 60_000,
+    intervalMs: num('checkSecondsOpen', 60) * 1000,
+    mergedMs: num('checkSecondsFinished', 300) * 1000,
+    maxBackoffMs: num('retryMaxSeconds', 600) * 1000,
+    outageMs: num('outageWakeAfterMinutes', 60) * 60_000,
     glabPath,
     defaults,
     settingsErrors: [...errors, ...('error' in targets ? [String(targets.error)] : [])],

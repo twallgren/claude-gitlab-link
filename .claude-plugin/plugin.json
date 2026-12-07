@@ -1,36 +1,36 @@
 {
   "name": "gitlab-link",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Link GitLab merge requests and issues (gitlab.com or self-hosted) to a session and choose which changes wake it.",
   "types": "./types/index.d.ts",
   "userConfig": {
-    "intervalSeconds": {
+    "checkSecondsOpen": {
       "type": "number",
-      "title": "Check interval (open MRs and issues)",
+      "title": "Seconds between checks: open MRs and issues",
       "description": "Seconds between checks of a linked open MR or issue.",
       "default": 60
     },
-    "mergedIntervalSeconds": {
+    "checkSecondsFinished": {
       "type": "number",
-      "title": "Check interval (finished MRs and issues)",
+      "title": "Seconds between checks: merged or closed MRs, closed issues",
       "description": "Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wait or \"once\" choice pending.",
       "default": 300
     },
-    "maxBackoffSeconds": {
+    "retryMaxSeconds": {
       "type": "number",
-      "title": "Longest retry interval",
+      "title": "Longest wait between retries while GitLab is unreachable (seconds)",
       "description": "While GitLab is unreachable, retries back off from 1 minute up to this many seconds.",
       "default": 600
     },
-    "outageWakeMinutes": {
+    "outageWakeAfterMinutes": {
       "type": "number",
-      "title": "Outage wake after (minutes)",
+      "title": "Wake once after GitLab is unreachable this long (minutes)",
       "description": "Wake the session once per outage after GitLab has been unreachable this long, only while a condition is armed.",
       "default": 60
     },
-    "deliveryComment": {
+    "mrComment": {
       "type": "string",
-      "title": "Default delivery: new comment",
+      "title": "MR: new comment",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -39,9 +39,9 @@
         "off"
       ]
     },
-    "deliveryApproved": {
+    "mrApproved": {
       "type": "string",
-      "title": "Default delivery: approved",
+      "title": "MR: approved",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -50,9 +50,9 @@
         "off"
       ]
     },
-    "deliveryMerged": {
+    "mrMerged": {
       "type": "string",
-      "title": "Default delivery: merged",
+      "title": "MR: merged",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -61,9 +61,9 @@
         "off"
       ]
     },
-    "deliveryClosed": {
+    "mrClosed": {
       "type": "string",
-      "title": "Default delivery: closed without merging",
+      "title": "MR: closed without merging",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -72,9 +72,9 @@
         "off"
       ]
     },
-    "deliveryReopened": {
+    "mrReopened": {
       "type": "string",
-      "title": "Default delivery: reopened",
+      "title": "MR: reopened",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -83,9 +83,9 @@
         "off"
       ]
     },
-    "deliveryConflict": {
+    "mrConflict": {
       "type": "string",
-      "title": "Default delivery: merge conflict",
+      "title": "MR: merge conflict",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -94,9 +94,9 @@
         "off"
       ]
     },
-    "deliveryPipelineFailed": {
+    "mrPipelineFailed": {
       "type": "string",
-      "title": "Default delivery: pipeline failed",
+      "title": "MR: pipeline failed",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "always",
       "options": [
@@ -105,9 +105,9 @@
         "off"
       ]
     },
-    "deliveryPipelineSucceeded": {
+    "mrPipelineSucceeded": {
       "type": "string",
-      "title": "Default delivery: pipeline succeeded",
+      "title": "MR: pipeline succeeded",
       "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
       "default": "quiet",
       "options": [
@@ -115,90 +115,90 @@
         "quiet",
         "off"
       ]
+    },
+    "mrUnlinkWhenDone": {
+      "type": "boolean",
+      "title": "MR: unlink after merge or close",
+      "description": "Unlink a merged or closed MR once no one-time wait remains. Can be changed for a specific link.",
+      "default": true
+    },
+    "issueComment": {
+      "type": "string",
+      "title": "Issue: new comment",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "default": "always",
+      "options": [
+        "always",
+        "quiet",
+        "off"
+      ]
+    },
+    "issueClosed": {
+      "type": "string",
+      "title": "Issue: closed",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "default": "always",
+      "options": [
+        "always",
+        "quiet",
+        "off"
+      ]
+    },
+    "issueReopened": {
+      "type": "string",
+      "title": "Issue: reopened",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "default": "always",
+      "options": [
+        "always",
+        "quiet",
+        "off"
+      ]
+    },
+    "issueLabels": {
+      "type": "string",
+      "title": "Issue: label changes",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "default": "quiet",
+      "options": [
+        "always",
+        "quiet",
+        "off"
+      ]
+    },
+    "issueAssignees": {
+      "type": "string",
+      "title": "Issue: assignee changes",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "default": "quiet",
+      "options": [
+        "always",
+        "quiet",
+        "off"
+      ]
+    },
+    "issueMrLinked": {
+      "type": "string",
+      "title": "Issue: merge request linked",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "default": "quiet",
+      "options": [
+        "always",
+        "quiet",
+        "off"
+      ]
+    },
+    "issueUnlinkWhenClosed": {
+      "type": "boolean",
+      "title": "Issue: unlink after close",
+      "description": "Unlink a closed issue once no one-time wait remains. Can be changed for a specific link.",
+      "default": true
     },
     "ignoredUsers": {
       "type": "string",
       "title": "Ignored users (JSON)",
       "description": "Whose changes to ignore: {\"all\": [...], \"comment\": [...], \"approved\": [...], \"merged\": [...], \"closed\": [...], \"reopened\": [...], \"labels\": [...], \"assignees\": [...], \"mr_linked\": [...]}. @me is glab's user. Used unless a link has its own list.",
       "default": "{\"all\":[\"@me\"]}"
-    },
-    "unlinkWhenDone": {
-      "type": "boolean",
-      "title": "Unlink after merge or close",
-      "description": "Unlink a merged or closed MR once no one-time wait remains. Can be changed for a specific link.",
-      "default": true
-    },
-    "issueDeliveryComment": {
-      "type": "string",
-      "title": "Default delivery (issues): new comment",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
-      "default": "always",
-      "options": [
-        "always",
-        "quiet",
-        "off"
-      ]
-    },
-    "issueDeliveryClosed": {
-      "type": "string",
-      "title": "Default delivery (issues): closed",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
-      "default": "always",
-      "options": [
-        "always",
-        "quiet",
-        "off"
-      ]
-    },
-    "issueDeliveryReopened": {
-      "type": "string",
-      "title": "Default delivery (issues): reopened",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
-      "default": "always",
-      "options": [
-        "always",
-        "quiet",
-        "off"
-      ]
-    },
-    "issueDeliveryLabels": {
-      "type": "string",
-      "title": "Default delivery (issues): label changes",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
-      "default": "quiet",
-      "options": [
-        "always",
-        "quiet",
-        "off"
-      ]
-    },
-    "issueDeliveryAssignees": {
-      "type": "string",
-      "title": "Default delivery (issues): assignee changes",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
-      "default": "quiet",
-      "options": [
-        "always",
-        "quiet",
-        "off"
-      ]
-    },
-    "issueDeliveryMrLinked": {
-      "type": "string",
-      "title": "Default delivery (issues): merge request linked",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
-      "default": "quiet",
-      "options": [
-        "always",
-        "quiet",
-        "off"
-      ]
-    },
-    "unlinkIssueWhenClosed": {
-      "type": "boolean",
-      "title": "Unlink issues after close",
-      "description": "Unlink a closed issue once no one-time wait remains. Can be changed for a specific link.",
-      "default": true
     },
     "deployTargets": {
       "type": "string",
