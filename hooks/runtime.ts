@@ -319,16 +319,10 @@ export type LinkChanges = {
 }
 
 function withChanges(link: Link, changes: LinkChanges, d: Defaults, now: number): Link {
-  let { delivery, once, ignored, unlinkWhenDone, problems, noteSince, snap } = link
+  let { delivery, once, ignored, unlinkWhenDone, noteSince, snap } = link
   const before = (e: EventName) => (link.once?.[e] ? 'once' : choiceFor(link, e, d))
   for (const [name, choice] of Object.entries(changes.delivery ?? {})) {
     const e = name as EventName
-    // A choice for one of the old problems overrides what a link saved before 0.4.0 said.
-    const old = e === 'pipeline_failed' ? 'pipeline' : e
-    if (problems && !problems.includes(old) && (old === 'pipeline' || old === 'conflict' || old === 'closed')) {
-      problems = [...problems, old]
-      if (!delivery?.[e]) delivery = { ...delivery, [e]: 'quiet' }
-    }
     const pending = { ...once }
     delete pending[e]
     if (choice === 'once') once = { ...pending, [e]: true }
@@ -340,7 +334,7 @@ function withChanges(link: Link, changes: LinkChanges, d: Defaults, now: number)
       delivery = copy
     }
   }
-  const next: Link = { ...link, delivery, once, problems }
+  const next: Link = { ...link, delivery, once }
   // What happened while a kind was off is not news once it is heard again.
   const isBack = (e: EventName) => before(e) === 'off' && (next.once?.[e] ? 'once' : choiceFor(next, e, d)) !== 'off'
   if (link.snap && isBack('comment')) noteSince = iso(now)

@@ -90,8 +90,6 @@ export type Link = {
   host: string
   project: string
   iid: number
-  /** Only on links saved before 0.4.0: the default problem wakes then on. */
-  problems?: string[]
   /** This link's own choices over the defaults. */
   delivery?: Partial<Record<EventName, DeliveryChoice>>
   /** Events whose next change wakes once, whatever the choice under it. */

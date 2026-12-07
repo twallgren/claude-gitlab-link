@@ -101,18 +101,15 @@ export function readDefaults(options: Record<string, unknown>): Defaults & { err
   }
 }
 
-/** The link's choice, else the default. Links saved before 0.4.0 carried `problems`. */
+const defaultFor = (link: Link, e: EventName, d: Defaults) =>
+  (link.kind === 'issue' ? d.issueDelivery[e] : d.delivery[e]) ?? 'off'
+
+/** The link's choice, else the default. */
 export function choiceFor(link: Link, e: EventName, d: Defaults): DeliveryChoice {
   const own = link.delivery?.[e]
   if (own) return own
-  if (link.kind === 'issue') return d.issueDelivery[e] ?? 'off'
-  const old = e === 'pipeline_failed' ? 'pipeline' : e === 'conflict' || e === 'closed' ? e : null
-  if (old && link.problems && !link.problems.includes(old)) return 'quiet'
-  return d.delivery[e] ?? 'off'
+  return defaultFor(link, e, d)
 }
-
-const defaultFor = (link: Link, e: EventName, d: Defaults) =>
-  (link.kind === 'issue' ? d.issueDelivery[e] : d.delivery[e]) ?? 'off'
 
 /** The events a wait reports. */
 export function armEvents(arm: Arm): EventName[] {

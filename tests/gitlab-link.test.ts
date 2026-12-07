@@ -295,7 +295,6 @@ test('links saved to the store come back when a fresh plugin worker starts with 
       links: {
         'gl.example.com:8443/grp/app!7': {
           key: 'gl.example.com:8443/grp/app!7', host: 'gl.example.com:8443', project: 'grp/app', iid: 7,
-          problems: ['pipeline', 'conflict', 'closed'],
           arms: [{ id: 'a1', kind: 'pipeline', armedAt: '2026-11-25T00:00:00.000Z' }],
           snap: null, fired: {}, noteSince: null, nextCheckAt: 0, linkedAt: '2026-11-25T00:00:00.000Z',
         },
@@ -1028,21 +1027,6 @@ test('bad link changes are refused', async ($, on) => {
     expect(JSON.stringify(r)).toMatch(/Unknown event|delivery\.comment|ignored_users/)
   }
   expect(await t.status()).not.toContain('changed for this link')
-})
-
-test('a link saved before 0.4.0 keeps its turned-off problems quiet', async ($, on) => {
-  const g = fakeGitlab()
-  const clock = mock.clock(on, { now: T0 })
-  const old = {
-    key: 'k', host: 'gl.example.com:8443', project: 'grp/app', iid: 7, problems: [], arms: [], snap: null,
-    fired: {}, noteSince: null, nextCheckAt: T0, linkedAt: new Date(T0).toISOString(),
-  }
-  const w = world(on, g, { 's1:/tmp/test-session.jsonl': { savedAt: T0, links: { k: old }, health: {}, pendingWake: [], quiet: [] } })
-  await start($)
-  await clock.advance(61_000)
-  g.mr = { ...g.mr, head_pipeline: { id: 12, sha: 'c2', status: 'failed', web_url: 'u' } }
-  await clock.advance(61_000)
-  expect(w.wakes.length).toBe(0)
 })
 
 const approvers = (g: Fake, ...names: string[]) => {
