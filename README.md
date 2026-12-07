@@ -278,18 +278,6 @@ Bug reports and pull requests are welcome at [github.com/twallgren/claude-gitlab
 - It can't add to the desktop app's built-in pull-request features, which are GitHub-only.
 - It never approves, merges or runs jobs. The session does those with glab.
 
-## Upgrading from 0.7
-
-The tools were renamed in 0.8.0: `gitlab_link_mr` is now `gitlab_link`, `gitlab_wait_for` is `gitlab_wake_on`, `gitlab_unarm` is `gitlab_cancel_wake` (its `arm_id` is `wake_id`), `gitlab_unlink_mr` is `gitlab_unlink` and `gitlab_linked_mrs` is `gitlab_list_links`. A one-time wait is now called a one-time wake. Update any permission rule or instructions that name the old tools (`mcp__gitlab-link__gitlab_wait_for` and so on). Links and one-time wakes saved by earlier versions carry over.
-
-## Upgrading from 0.6
-
-The settings were renamed in 0.7.0 so each says what it controls: `intervalSeconds` is now `checkSecondsOpen`, `mergedIntervalSeconds` is `checkSecondsFinished`, `maxBackoffSeconds` is `retryMaxSeconds`, `outageWakeMinutes` is `outageWakeAfterMinutes`, each `delivery…` setting is `mr…` (`deliveryComment` is `mrComment`), each `issueDelivery…` setting is `issue…` (`issueDeliveryLabels` is `issueLabels`), `unlinkWhenDone` is `mrUnlinkWhenDone` and `unlinkIssueWhenClosed` is `issueUnlinkWhenClosed`. A value saved under an old name is not carried over: set it again with `/gitlab-link-settings`. `ignoredUsers`, `deployTargets` and `glabPath` are unchanged.
-
-## Upgrading from 0.3
-
-The `defaultProblems` setting is gone: set the delivery of `pipeline_failed`, `conflict` and `closed` instead. Comments, approvals, merges and reopening now wake the session by default, and your own are ignored. An MR linked earlier keeps any problem wake you had turned off for it as quiet.
-
 ## License
 
 MIT. See [LICENSE](LICENSE).
