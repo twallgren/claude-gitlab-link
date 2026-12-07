@@ -80,9 +80,13 @@ function inTurn<T>(rt: Runtime, work: () => Promise<T>): Promise<T> {
   return run
 }
 
-// A merged or closed MR is checked less often, unless a deploy wait is armed: that one is time-sensitive.
-const nextDue = (rt: Runtime, link: Link, now: number) =>
-  now + (link.snap && link.snap.state !== 'opened' && !link.arms.some(a => a.kind === 'deployed') ? rt.mergedMs : rt.intervalMs)
+// A finished MR or issue is checked less often only while nothing is waiting on it: a wait
+// or a "once" choice is something the session asked for.
+const nextDue = (rt: Runtime, link: Link, now: number) => {
+  const state = link.snap?.state
+  const isIdle = !!state && state !== 'opened' && link.arms.length === 0 && pendingOnce(link, state).length === 0
+  return now + (isIdle ? rt.mergedMs : rt.intervalMs)
+}
 
 const without = <T>(all: Record<string, T>, key: string) => {
   const copy = { ...all }
@@ -99,10 +103,8 @@ async function apply($: EngineInterface, rt: Runtime, before: Link, out: CheckOu
     if (out.link === null && added.length === 0) return without(all, before.key)
     const base = out.link ?? nowLink
     const kept = (out.link?.arms ?? []).filter(a => nowLink.arms.some(b => b.id === a.id))
-    return {
-      ...all,
-      [before.key]: { ...base, arms: [...kept, ...added], nextCheckAt: nextDue(rt, base, now) },
-    }
+    const merged = { ...base, arms: [...kept, ...added] }
+    return { ...all, [before.key]: { ...merged, nextCheckAt: nextDue(rt, merged, now) } }
   })
 }
 

@@ -174,7 +174,7 @@ With **Unlink after merge or close** on (the default), a merged or closed MR is 
 
 If its comments or approvals can't be read just then, it stays linked for a few more checks, then says what it couldn't read.
 
-A merged or closed MR that stays linked is checked less often, except while `deployed` is waiting. A reopening can therefore take that long to show.
+A merged or closed MR that stays linked with nothing waiting on it is checked less often, so a reopening or a comment can take that long to show. While a one-time wait or a "once" choice is pending, it is checked at the normal rate.
 
 ### Deploy targets
 
@@ -216,7 +216,7 @@ Set these in `/config`, or under `pluginConfigs["gitlab-link"].options` in `~/.c
 | Setting | Default | What it sets |
 | --- | --- | --- |
 | `intervalSeconds` | 60 | Seconds between checks of a linked open MR or issue. |
-| `mergedIntervalSeconds` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, that is still linked and has no `deployed` wait. |
+| `mergedIntervalSeconds` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wait or "once" choice pending. |
 | `maxBackoffSeconds` | 600 | The longest wait between retries while GitLab is unreachable. |
 | `outageWakeMinutes` | 60 | How long an outage lasts before the one wake (only while a one-time wait is pending). |
 | `deliveryComment`, `deliveryApproved`, `deliveryMerged`, `deliveryClosed`, `deliveryReopened`, `deliveryConflict`, `deliveryPipelineFailed` | `always` | Default [delivery](#delivery) of each event: `always`, `quiet` or `off`. |

@@ -1,6 +1,6 @@
 {
   "name": "gitlab-link",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Link GitLab merge requests and issues (gitlab.com or self-hosted) to a session and choose which changes wake it.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -13,7 +13,7 @@
     "mergedIntervalSeconds": {
       "type": "number",
       "title": "Check interval (finished MRs and issues)",
-      "description": "Seconds between checks of a merged or closed MR, or a closed issue, that is still linked and has no deployed wait.",
+      "description": "Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wait or \"once\" choice pending.",
       "default": 300
     },
     "maxBackoffSeconds": {

@@ -1503,3 +1503,12 @@ test('a work item URL links the issue', async ($, on) => {
   expect(String(r.result)).toContain('app#5 · opened')
   expect(await t.status()).not.toContain('app!5')
 })
+
+test('a merged MR with a comment wait is checked at the normal rate', async ($, on) => {
+  const t = await linkedAt($, on, { unlink_when_done: false })
+  await t.change({ state: 'merged', merge_user: { username: 'sam' } })
+  await call($, 'gitlab_wait_for', { mr: URL, condition: 'comment' })
+  t.g.notes.push(note(1, 'sam', 'quick one', 200))
+  await t.change({ user_notes_count: 1 }, 76_000)
+  expect(t.w.wakes.join('\n')).toContain('quick one')
+})
