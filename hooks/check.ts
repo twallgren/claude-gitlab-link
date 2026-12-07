@@ -276,7 +276,7 @@ export async function checkLink(
       // GitLab refusing this one read is about this wait, not about the host: retrying cannot help.
       if (hit.kind !== 'notfound' && hit.kind !== 'forbidden') return fail(hit)
       const why = hit.kind === 'notfound' ? 'GitLab has no such thing (404)' : "glab's user is not allowed to read it (403)"
-      broken.push(`${describeArm(arm)} wait disarmed: ${why}`)
+      broken.push(`${describeArm(arm)} wake cancelled: ${why}`)
       continue
     }
     if (hit.reported) reportedDeploys = [...new Set([...reportedDeploys, hit.reported])].slice(-50)
@@ -284,10 +284,10 @@ export async function checkLink(
     else if (hit.line !== '') {
       wake.push(hit.line)
       fire(arm)
-    } else quiet.push(`${describeArm(arm)} wait disarmed: ${hit.why}`)
+    } else quiet.push(`${describeArm(arm)} wake cancelled: ${hit.why}`)
   }
   if (cannot.length > 0) {
-    wake.push(`${noun} is ${cur.state}; these waits can no longer fire and were disarmed: ${cannot.map(describeArm).join(', ')}`)
+    wake.push(`${noun} is ${cur.state}; these one-time wakes can no longer fire and were cancelled: ${cannot.map(describeArm).join(', ')}`)
   }
 
   // Then each change, delivered as the link chooses. A pending "once" stands in for the choice.

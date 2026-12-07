@@ -377,7 +377,7 @@ async function linkAndCheckInner(
   const wrongEvents = Object.keys(changes.delivery ?? {}).filter(e => !eventsOf(ref).includes(e as EventName))
   if (wrongEvents.length) return { error: `${wrongEvents.join(', ')} can't be set on ${what}. Use ${eventsOf(ref).join(', ')}.` }
   if (arm && !(ref.kind === 'issue' ? ISSUE_ARMS : MR_ARMS).includes(arm.kind)) {
-    return { error: `${arm.kind} can't be waited for on ${what}. Use ${(ref.kind === 'issue' ? ISSUE_ARMS : MR_ARMS).join(', ')}.` }
+    return { error: `${what[0]!.toUpperCase() + what.slice(1)} can't wake on ${arm.kind}. Use ${(ref.kind === 'issue' ? ISSUE_ARMS : MR_ARMS).join(', ')}.` }
   }
   const makeArm = (spec: ArmSpec): Arm => {
     const made: Arm = { ...spec, id: `a${++rt.armCount}${now.toString(36).slice(-4)}`, armedAt: iso(now) }
@@ -398,18 +398,18 @@ async function linkAndCheckInner(
     const undo = () => update($, links, all => (!all[key] ? all : existing ? { ...all, [key]: existing } : without(all, key)))
     if (out.kind === 'forbidden') {
       await undo()
-      return { error: `glab's user on ${ref.host} is not allowed to read what ${shortName(ref)} needs (403); nothing was ${arm ? 'armed' : existing ? 'changed' : 'linked'}.` }
+      return { error: `glab's user on ${ref.host} is not allowed to read what ${shortName(ref)} needs (403); nothing was ${arm ? 'set' : existing ? 'changed' : 'linked'}.` }
     }
     if (needsPerson(out.kind)) {
       await undo()
-      return { error: `Could not reach ${ref.host} for ${shortName(ref)}; nothing was ${arm ? 'armed' : existing ? 'changed' : 'linked'}. ${setupHelp(out.kind, ref.host)}` }
+      return { error: `Could not reach ${ref.host} for ${shortName(ref)}; nothing was ${arm ? 'set' : existing ? 'changed' : 'linked'}. ${setupHelp(out.kind, ref.host)}` }
     }
     if (out.gone) {
       await undo()
       // A private project answers 404, not 401, to a request with no login: check the login first.
       const me = await selfName($, ref.host, rt.glabPath)
       if (!me.ok && needsPerson(me.kind)) {
-        return { error: `Could not read ${shortName(ref)}; nothing was ${arm ? 'armed' : existing ? 'changed' : 'linked'}. ${setupHelp(me.kind, ref.host)}` }
+        return { error: `Could not read ${shortName(ref)}; nothing was ${arm ? 'set' : existing ? 'changed' : 'linked'}. ${setupHelp(me.kind, ref.host)}` }
       }
       return { error: `${shortName(ref)} was not found on ${ref.host}, or glab's user (${me.ok ? me.data : 'unknown'}) has no access to it.` }
     }
@@ -464,8 +464,8 @@ async function unarmInner($: EngineInterface, rt: Runtime, mrText: string, armId
     return { ...all, [key]: { ...cur, arms } }
   })
   return removed.length
-    ? `Disarmed on ${shortName(ref)}: ${removed.map(describeArm).join(', ')}`
-    : `Nothing matching was armed on ${shortName(ref)}.`
+    ? `Cancelled on ${shortName(ref)}: ${removed.map(describeArm).join(', ')}`
+    : `No matching one-time wake was set on ${shortName(ref)}.`
 }
 
 export async function listText($: EngineInterface, rt: Runtime): Promise<string> {

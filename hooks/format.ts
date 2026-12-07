@@ -19,7 +19,7 @@ export function linkStatus(link: Link): string {
     if (link.kind === 'issue' && s.labels?.length) parts.push(`labels: ${s.labels.join(', ')}`)
     if (link.kind === 'issue' && s.assignees?.length) parts.push(`assigned: ${s.assignees.join(', ')}`)
   }
-  if (link.arms.length > 0) parts.push(`waiting: ${link.arms.map(describeArm).join(', ')}`)
+  if (link.arms.length > 0) parts.push(`wakes on: ${link.arms.map(describeArm).join(', ')}`)
   if (link.failing) parts.push('checks failing')
   if (link.isForbidden) parts.push('not allowed to read (403)')
   return `${shortName(link)} · ${parts.join(' · ')}`
@@ -29,7 +29,7 @@ export function linkDetail(link: Link, defaults: Defaults): string {
   const lines = [linkStatus(link)]
   if (link.snap) lines.push(`  ${link.snap.title} ${link.snap.webUrl}`)
   lines.push(...describeDelivery(link, defaults).map(l => `  ${l}`))
-  for (const a of link.arms) lines.push(`  one-time wait ${a.id}: ${describeArm(a)} (since ${a.armedAt})`)
+  for (const a of link.arms) lines.push(`  one-time wake ${a.id}: ${describeArm(a)} (since ${a.armedAt})`)
   return lines.join('\n')
 }
 
@@ -74,10 +74,10 @@ export function wakeText(lines: string[], links: Link[], also: string[] = []): s
     `Automatic GitLab update, not typed by you: ${clip(first, 120)}${more}.`,
     '',
     '<gitlab-mr-event>',
-    'From the gitlab-link mod: a one-time wait fired, or something happened that is set to wake you.',
+    'From the gitlab-link mod: a one-time wake fired, or something happened that is set to wake you.',
     ...(hasComment([...lines, ...shown]) ? [QUOTE_NOTE] : []),
     ...lines.map(l => `- ${defang(l)}`),
-    still.length ? `Still waiting once: ${still.join('; ')}` : 'No one-time waits remain.',
+    still.length ? `One-time wakes still set: ${still.join('; ')}` : 'No one-time wakes remain.',
     ...(shown.length ? ['Other changes since your last turn, none of which would have woken you:', ...shown.map(l => `- ${defang(l)}`)] : []),
     ...(also.length > shown.length ? [`(${also.length - shown.length} earlier lines left out)`] : []),
     '</gitlab-mr-event>',

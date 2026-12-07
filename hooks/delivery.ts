@@ -180,7 +180,7 @@ export function describeDelivery(link: Link, d: Defaults): string[] {
     ...(changed.length ? [`changed for this link: ${changed.join(', ')}`] : []),
     `ignored users (@me is glab's user): ${ignored.length ? ignored.join('; ') : 'none'}${link.ignored ? ' (changed for this link)' : ''}`,
     unlinksWhenDone(link, d)
-      ? `once ${link.kind === 'issue' ? 'closed' : 'merged or closed'}: unlinks when no one-time wait or "once" choice remains, and reports nothing after that`
+      ? `once ${link.kind === 'issue' ? 'closed' : 'merged or closed'}: unlinks when no one-time wake or "once" choice remains, and reports nothing after that`
       : `once ${link.kind === 'issue' ? 'closed' : 'merged or closed'}: stays linked until you unlink it`,
   ]
 }

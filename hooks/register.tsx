@@ -35,7 +35,7 @@ const LINK_DOC =
   'Link a GitLab merge request (mr) or issue to this session (gitlab.com or self-hosted, through glab), or change how a linked one behaves. Each kind of change is delivered as the user\'s settings or this link say: "always" wakes the session each time, "quiet" adds it to your next message, "off" says nothing. Merge request events: comment, approved, merged, closed, reopened, conflict, pipeline_failed, pipeline_succeeded. Issue events: comment, closed, reopened, labels, assignees, mr_linked. The answer lists what wakes this link, what is quiet, who is ignored and what happens once it is done; tell the user. Change delivery, ignored_users or unlink_when_done only when the user asks. Do not poll GitLab yourself for a linked MR or issue.'
 
 const WAIT_DOC =
-  'Add a one-time wake for one condition on a GitLab merge request (mr) or issue (links it if needed). It works whatever the delivery settings are and leaves them alone: the session is woken once when it is met, then the wait is gone. If it is already met, this returns that at once and nothing stays waiting. Merge request conditions: pipeline (the head pipeline of the current commit reaches a final status; status=failed or success for that result only), job (job_id finishes), comment (a new comment from someone not ignored; from=username for one person, even an ignored one, or @me), approved, merged, closed, reopened, conflict, deployed (target = a configured deploy target or a GitLab environment name; job = require one job of the target; waits for the merge first). Issue conditions: comment, closed, reopened, label (label = one label, action = added or removed; without label, any label change), assignees, mr_linked. If the user wants only one more wake for something set to "always", use gitlab_link_mr with delivery "once" instead.'
+  'Add a one-time wake for one condition on a GitLab merge request (mr) or issue (links it if needed). It works whatever the delivery settings are and leaves them alone: the session is woken once when it is met, then the wake is gone. If it is already met, this returns that at once and nothing stays set. Merge request conditions: pipeline (the head pipeline of the current commit reaches a final status; status=failed or success for that result only), job (job_id finishes), comment (a new comment from someone not ignored; from=username for one person, even an ignored one, or @me), approved, merged, closed, reopened, conflict, deployed (target = a configured deploy target or a GitLab environment name; job = require one job of the target; fires only after the merge). Issue conditions: comment, closed, reopened, label (label = one label, action = added or removed; without label, any label change), assignees, mr_linked. If the user wants only one more wake for something set to "always", use gitlab_link with delivery "once" instead.'
 
 /** The link changes a call asks for, or why they are wrong. */
 function readChanges(i: {
@@ -61,7 +61,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     await $.tool.register({
-      name: 'gitlab_link_mr',
+      name: 'gitlab_link',
       isDeferred: false,
       description: LINK_DOC,
       inputSchema: {
@@ -82,14 +82,14 @@ export const register: Register = (on, options) => {
             additionalProperties: false,
           },
           unlink_when_done: {
-            description: 'Unlink once merged or closed and no one-time wait remains: true, false, or "default".',
+            description: 'Unlink once merged or closed and no one-time wake remains: true, false, or "default".',
             anyOf: [{ type: 'boolean' }, { type: 'string', enum: ['default'] }],
           },
         },
       },
     })
     await $.tool.register({
-      name: 'gitlab_wait_for',
+      name: 'gitlab_wake_on',
       isDeferred: false,
       description: WAIT_DOC,
       inputSchema: {
@@ -105,27 +105,27 @@ export const register: Register = (on, options) => {
           target: { type: 'string', description: 'deployed: the deploy target or environment.' },
           job: { type: 'string', description: 'deployed: require this one job of the target.' },
           label: { type: 'string', description: 'label (issues): this label only; without it, any label change.' },
-          action: { type: 'string', enum: ['added', 'removed'], description: 'label: wait for it to be added (default) or removed.' },
+          action: { type: 'string', enum: ['added', 'removed'], description: 'label: wake when it is added (default) or removed.' },
         },
         required: ['condition'],
       },
     })
     await $.tool.register({
-      name: 'gitlab_unarm',
-      description: 'Remove one-time waits on a linked MR or issue: one by arm_id, all of one condition, or all.',
+      name: 'gitlab_cancel_wake',
+      description: 'Cancel one-time wakes on a linked MR or issue: one by wake_id, all of one condition, or all.',
       inputSchema: {
         type: 'object',
-        properties: { mr: mrProp, issue: issueProp, arm_id: { type: 'string' }, condition: { type: 'string', enum: KINDS } },
+        properties: { mr: mrProp, issue: issueProp, wake_id: { type: 'string' }, condition: { type: 'string', enum: KINDS } },
       },
     })
     await $.tool.register({
-      name: 'gitlab_unlink_mr',
-      description: 'Unlink an MR or issue from this session; its waits go with it.',
+      name: 'gitlab_unlink',
+      description: 'Unlink an MR or issue from this session; its one-time wakes go with it.',
       inputSchema: { type: 'object', properties: { mr: mrProp, issue: issueProp } },
     })
     await $.tool.register({
-      name: 'gitlab_linked_mrs',
-      description: "List this session's linked MRs and issues, their status, how each behaves, their waits and any GitLab outage.",
+      name: 'gitlab_list_links',
+      description: "List this session's linked MRs and issues, their status, how each behaves, their one-time wakes and any GitLab outage.",
       inputSchema: { type: 'object', properties: {} },
     })
     await $.command.register({
@@ -149,7 +149,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('tool.run', tool('gitlab_link_mr'), async ($, e) => {
+  on('tool.run', tool('gitlab_link'), async ($, e) => {
     const i = e as unknown as {
       mr?: string; issue?: string; delivery?: Record<string, string>; ignored_users?: Record<string, unknown>
       unlink_when_done?: boolean | 'default'
@@ -162,7 +162,7 @@ export const register: Register = (on, options) => {
     return 'error' in r ? { deny: r.error } : { result: r.text }
   })
 
-  on('tool.run', tool('gitlab_wait_for'), async ($, e) => {
+  on('tool.run', tool('gitlab_wake_on'), async ($, e) => {
     const i = e as unknown as {
       mr?: string; issue?: string; condition: ArmKind; status?: 'any' | 'failed' | 'success'; job_id?: number
       from?: string; since?: string; target?: string; job?: string; label?: string; action?: 'added' | 'removed'
@@ -183,20 +183,20 @@ export const register: Register = (on, options) => {
     return 'error' in r ? { deny: r.error } : { result: r.text }
   })
 
-  on('tool.run', tool('gitlab_unarm'), async ($, e) => {
-    const i = e as unknown as { mr?: string; issue?: string; arm_id?: string; condition?: string }
+  on('tool.run', tool('gitlab_cancel_wake'), async ($, e) => {
+    const i = e as unknown as { mr?: string; issue?: string; wake_id?: string; condition?: string }
     const target = targetOf(i)
     if (typeof target !== 'string') return { deny: target.error }
-    return { result: await unarm($, rt, target, i.arm_id, i.condition) }
+    return { result: await unarm($, rt, target, i.wake_id, i.condition) }
   })
 
-  on('tool.run', tool('gitlab_unlink_mr'), async ($, e) => {
+  on('tool.run', tool('gitlab_unlink'), async ($, e) => {
     const target = targetOf(e as unknown as { mr?: string; issue?: string })
     if (typeof target !== 'string') return { deny: target.error }
     return { result: await unlink($, rt, target) }
   })
 
-  on('tool.run', tool('gitlab_linked_mrs'), async $ => ({ result: await listText($, rt) }))
+  on('tool.run', tool('gitlab_list_links'), async $ => ({ result: await listText($, rt) }))
 
   on('command.run', { command: 'gitlab-link' }, async ($, e) => {
     if (!e.args.trim()) return { text: await listText($, rt) }

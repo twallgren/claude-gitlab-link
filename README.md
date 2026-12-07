@@ -14,17 +14,17 @@ gitlab-link checks GitLab itself, inside Claude Code, without spending model tok
 
 1. Install [glab](https://gitlab.com/gitlab-org/cli) and log in to your GitLab: `glab auth login --hostname gitlab.example.com`.
 2. Install the mod (see [Install](#install)).
-3. In a session, ask Claude to link an MR and wait on it, for example: *"Link !42 and wake me when its pipeline finishes."* Claude calls `gitlab_link_mr` and `gitlab_wait_for`, which answer with the MR's status:
+3. In a session, ask Claude to link an MR and set a wake on it, for example: *"Link !42 and wake me when its pipeline finishes."* Claude calls `gitlab_link` and `gitlab_wake_on`, which answer with the MR's status:
 
    ```
-   app!42 · opened · pipeline running · waiting: pipeline
+   app!42 · opened · pipeline running · wakes on: pipeline
      Add the export button https://gitlab.example.com/group/app/-/merge_requests/42
      wakes you for: comments, approvals, merged, closed without merging, reopened, merge conflict, pipeline failed
      added to your next message: pipeline succeeded
      off: nothing
      ignored users (@me is glab's user): all: @me
-     once merged or closed: unlinks when no one-time wait remains, and reports nothing after that
-     one-time wait a1x9k2: pipeline (since 2026-11-25T21:24:15.905Z)
+     once merged or closed: unlinks when no one-time wake remains, and reports nothing after that
+     one-time wake a1x9k2: pipeline (since 2026-11-25T21:24:15.905Z)
    ```
 
 4. Carry on, or leave the session idle. When the pipeline finishes, the session wakes with a turn like this. It shows in the conversation as a message from the plugin, drawn as its first line only, which is written for you. In the terminal, ctrl+o shows the rest, written for Claude. The desktop app has no way to expand it, so when one wake carries several events, it lists each of them under the first line. The full message is:
@@ -33,9 +33,9 @@ gitlab-link checks GitLab itself, inside Claude Code, without spending model tok
    Automatic GitLab update, not typed by you: app!42: pipeline #1234 failed (failed jobs: test:unit).
 
    <gitlab-mr-event>
-   From the gitlab-link mod: a one-time wait fired, or something happened that is set to wake you.
+   From the gitlab-link mod: a one-time wake fired, or something happened that is set to wake you.
    - app!42: pipeline #1234 failed (failed jobs: test:unit) https://gitlab.example.com/group/app/-/pipelines/1234
-   No one-time waits remain.
+   No one-time wakes remain.
    </gitlab-mr-event>
    ```
 
@@ -80,11 +80,11 @@ An MR can be named by its URL, as `group/project!123`, or as `!123` for the sess
 
 | Tool | What it does |
 | --- | --- |
-| `gitlab_link_mr` | Links an MR or issue and returns its status and how it behaves. On a linked MR, changes its delivery, ignored users or unlinking. |
-| `gitlab_wait_for` | Adds a one-time wake for one condition. It leaves your delivery choices alone. If the condition is already met, the tool says so at once. |
-| `gitlab_unarm` | Removes one wait by id, every wait of one kind, or all. |
-| `gitlab_unlink_mr` | Unlinks an MR. |
-| `gitlab_linked_mrs` | Lists the links, how each behaves, their waits and any outage. |
+| `gitlab_link` | Links an MR or issue and returns its status and how it behaves. On one already linked, changes its delivery, ignored users or unlinking. |
+| `gitlab_wake_on` | Adds a one-time wake for one condition. It leaves your delivery choices alone. If the condition is already met, the tool says so at once. |
+| `gitlab_cancel_wake` | Cancels a one-time wake by id, all of one kind, or all. |
+| `gitlab_unlink` | Unlinks an MR or issue. |
+| `gitlab_list_links` | Lists the links, how each behaves, their one-time wakes and any outage. |
 
 To change something for one MR, ask Claude: *"don't wake me for comments on this one"*, *"wake me just once more for a comment"*, *"keep it linked after it merges"*.
 
@@ -99,7 +99,7 @@ Each kind of change has a default in the settings, used for every linked MR unle
 | **Off** (`off`) | Nothing. |
 | **Wake once** (`once`) | For a specific MR only. Wakes for the next change (not one already there), then goes back to the earlier choice; if that was "always", it becomes "quiet". |
 
-Whatever the choice, a one-time wait (`gitlab_wait_for`) wakes you once when its condition is met.
+Whatever the choice, a one-time wake (`gitlab_wake_on`) wakes you once when its condition is met.
 
 | Event | Default |
 | --- | --- |
@@ -129,15 +129,15 @@ The `ignoredUsers` setting says whose changes you don't want to hear about. `@me
 The keys are `all`, `comment`, `approved`, `merged`, `closed`, `reopened`, `labels`, `assignees` and `mr_linked`. A user is ignored for an event when listed under `all` or under that event. A specific MR can have its own lists; each replaces the default list under the same key. To hear when you merge but not your own comments, use `{"all":[],"comment":["@me"]}`.
 
 - An ignored change neither wakes you nor is added quietly. Pipelines and conflicts are never ignored, even when your push caused them.
-- A one-time wait for a state (`merged`, `approved`, `closed`, `reopened`) fires whoever did it. A `comment` wait skips ignored users unless it names one with `from`.
+- A one-time wake for a state (`merged`, `approved`, `closed`, `reopened`) fires whoever did it. A `comment` wake skips ignored users unless it names one with `from`.
 - If GitLab doesn't say who made a change, it is delivered.
 - If you and your session share one account, GitLab can't tell you apart.
 
-### One-time waits
+### One-time wakes
 
 | Condition | Fires when |
 | --- | --- |
-| `pipeline` | The head pipeline of the current commit reaches a final status. `status: failed` or `success` limits it to that result, and the wait ends quietly on another. |
+| `pipeline` | The head pipeline of the current commit reaches a final status. `status: failed` or `success` limits it to that result, and the wake ends quietly on another. |
 | `job` | Job `job_id` finishes. |
 | `comment` | Someone not ignored comments. `from` limits it to one person. |
 | `approved` | The MR is approved by at least one person (and by enough people where approvals are required). |
@@ -145,9 +145,9 @@ The keys are `all`, `comment`, `approved`, `merged`, `closed`, `reopened`, `labe
 | `closed` | The MR is closed without merging. |
 | `reopened` | A closed MR is reopened. |
 | `conflict` | A merge conflict appears. |
-| `deployed` | A deploy containing the MR's merge (or squash) commit finishes, with success, failure or cancellation. It waits for the merge first. A success wins over an earlier failure. A failure waits while a newer deploy is running, and once reported isn't reported again: add the wait again for the retry. |
+| `deployed` | A deploy containing the MR's merge (or squash) commit finishes, with success, failure or cancellation. It fires only after the merge. A success wins over an earlier failure. A failure waits while a newer deploy is running, and once reported isn't reported again: add the wake again for the retry. |
 
-A wait that can no longer fire, such as `approved` on a closed MR, is removed and reported in one wake. So is a wait GitLab refuses to answer, such as a job id that doesn't exist or deployments glab's user may not read; the host's other checks carry on.
+A one-time wake that can no longer fire, such as `approved` on a closed MR, is removed and reported in one wake. So is one GitLab refuses to answer, such as a job id that doesn't exist or deployments glab's user may not read; the host's other checks carry on.
 
 ### Issues
 
@@ -164,17 +164,17 @@ A linked issue works like an MR, with its own events and its own default deliver
 
 Each line names who made the change, so the ignored-user lists apply; `labels`, `assignees` and `mr_linked` are keys there too. For `mr_linked`, the person is whoever opened the merge request; it covers any merge request GitLab lists as related, including one that only mentions the issue, and costs one extra request per check while it isn't off. If GitLab can't say who made a label or assignee change after a few checks, it is delivered without a name. A moved issue is reported as moved and closed here.
 
-One-time waits on an issue: `comment`, `closed`, `reopened`, `label` (with `label` set, that label being added, or removed with `action: removed`; without it, any label change), `assignees` and `mr_linked`.
+One-time wakes on an issue: `comment`, `closed`, `reopened`, `label` (with `label` set, that label being added, or removed with `action: removed`; without it, any label change), `assignees` and `mr_linked`.
 
 **Unlink issues after close** (`issueUnlinkWhenClosed`, on by default) works like the MR setting below.
 
 ### After a merge or close
 
-With **Unlink after merge or close** on (the default), a merged or closed MR is unlinked once no one-time wait remains, even if events are set to "always", and nothing later on it is reported. So "always" for `reopened`, or for comments after a merge, needs a wait or this setting off. With it off, the MR stays linked until you unlink it. You can change it for a specific MR before it is unlinked, or link the MR again with it off.
+With **Unlink after merge or close** on (the default), a merged or closed MR is unlinked once no one-time wake remains, even if events are set to "always", and nothing later on it is reported. So "always" for `reopened`, or for comments after a merge, needs a one-time wake or this setting off. With it off, the MR stays linked until you unlink it. You can change it for a specific MR before it is unlinked, or link the MR again with it off.
 
 If its comments or approvals can't be read just then, it stays linked for a few more checks, then says what it couldn't read.
 
-A merged or closed MR that stays linked with nothing waiting on it is checked less often, so a reopening or a comment can take that long to show. While a one-time wait or a "once" choice is pending, it is checked at the normal rate.
+A merged or closed MR that stays linked with no one-time wake on it is checked less often, so a reopening or a comment can take that long to show. While a one-time wake or a "once" choice is pending, it is checked at the normal rate.
 
 ### Deploy targets
 
@@ -200,9 +200,9 @@ A merged or closed MR that stays linked with nothing waiting on it is checked le
 
 - Retries back off from 1 minute up to 10, and the band shows the outage.
 - Nothing is lost. Each check compares GitLab with the last state it read, so the first check after recovery catches up on everything.
-- If a one-time wait is pending, the session gets one wake once the outage has lasted an hour.
+- If a one-time wake is pending, the session gets one wake once the outage has lasted an hour.
 - A rejected glab login or a missing glab sends you a desktop notification instead of waking the session, since only you can fix those.
-- An outage is a host that stops answering. When one MR's checks fail while the host still answers, only that MR is retried less often, it shows `checks failing`, and a session with a one-time wait on it is woken once if that lasts an hour.
+- An outage is a host that stops answering. When one MR's checks fail while the host still answers, only that MR is retried less often, it shows `checks failing`, and a session with a one-time wake on it is woken once if that lasts an hour.
 - An MR that returns 404 is unlinked, once a second request confirms glab's login still works. One that returns 403 stays linked and the session is told once.
 
 ## Upgrading from 0.6
@@ -220,16 +220,16 @@ Run `/gitlab-link-settings` to list them with their current values, and `/gitlab
 | Setting | Default | What it sets |
 | --- | --- | --- |
 | `checkSecondsOpen` | 60 | Seconds between checks of a linked open MR or issue. |
-| `checkSecondsFinished` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wait or "once" choice pending. |
+| `checkSecondsFinished` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, kept linked with no one-time wake or "once" choice pending. |
 | `retryMaxSeconds` | 600 | The longest wait between retries while GitLab is unreachable. |
-| `outageWakeAfterMinutes` | 60 | How long an outage lasts before the one wake (only while a one-time wait is pending). |
+| `outageWakeAfterMinutes` | 60 | How long an outage lasts before the one wake (only while a one-time wake is pending). |
 | `mrComment`, `mrApproved`, `mrMerged`, `mrClosed`, `mrReopened`, `mrConflict`, `mrPipelineFailed` | `always` | Default [delivery](#delivery) of each event: `always`, `quiet` or `off`. |
 | `mrPipelineSucceeded` | `quiet` | The same, for a successful pipeline. |
 | `mrUnlinkWhenDone` | `true` | [Unlink after merge or close](#after-a-merge-or-close). |
 | `ignoredUsers` | `{"all":["@me"]}` | Whose changes to [ignore](#ignored-users). |
 | `issueComment`, `issueClosed`, `issueReopened` | `always` | Default delivery of each [issue](#issues) event. |
 | `issueLabels`, `issueAssignees`, `issueMrLinked` | `quiet` | The same. |
-| `issueUnlinkWhenClosed` | `true` | Unlink a closed issue once no one-time wait remains. |
+| `issueUnlinkWhenClosed` | `true` | Unlink a closed issue once no one-time wake remains. |
 | `deployTargets` | `{}` | Named deploy targets per project, as JSON (see above). |
 | `glabPath` | `glab` | The glab executable. Left as `glab`, `/opt/homebrew/bin` and `/usr/local/bin` are tried too. |
 
@@ -239,7 +239,7 @@ If glab is missing or not logged in, linking and arming are refused with the ste
 
 - **glab not found.** The desktop app often starts without your shell's `PATH`. Install glab (`brew install glab` on macOS), or set `glabPath` to its full path (`which glab`).
 - **Not logged in, or login rejected.** Run `glab auth login --hostname <host>`, then `glab auth status`. For a host with a port, keep the port: `glab auth login --hostname gitlab.example.com:8443`.
-- **A link never updates.** Ask for `gitlab_linked_mrs` or run `/gitlab-link`. Its last line shows how many times the mod has loaded in this session, when it last ran a check, and its last error. An outage is listed with its cause, and the band above the prompt shows it too.
+- **A link never updates.** Ask for `gitlab_list_links` or run `/gitlab-link`. Its last line shows how many times the mod has loaded in this session, when it last ran a check, and its last error. An outage is listed with its cause, and the band above the prompt shows it too.
 - **The MR can't be found.** glab's user needs access to the project. An MR that returns 404 is unlinked.
 
 ## Privacy and cost
@@ -248,7 +248,7 @@ If glab is missing or not logged in, linking and arming are refused with the ste
 - Checking costs no model tokens. Each wake is one model turn, billed like any other, so a busy MR with the default settings can add up. Set noisy events to quiet.
 - Each linked open MR costs an extra request per check to read its approvals, unless approvals are off.
 - Comments wake the session by default, and their text goes into its context, in a wake or quietly on the next turn. It is kept to one line and marked as the commenter's words, not an instruction from you. Anyone who can comment on a linked MR can therefore wake your session and put text in its context. On a public project, consider setting comments to quiet or off.
-- Each session's links, their choices and their waits are saved in Claude Code's local plugin store, so they survive a restart of the plugin or the session, and are pruned 14 days after a session last saved them.
+- Each session's links, their choices and their one-time wakes are saved in Claude Code's local plugin store, so they survive a restart of the plugin or the session, and are pruned 14 days after a session last saved them.
 
 ## Compatibility
 
@@ -273,7 +273,7 @@ Bug reports and pull requests are welcome at [github.com/twallgren/claude-gitlab
 ## What it can't do
 
 - It polls rather than using webhooks, because GitLab can't reach most laptops.
-- It runs only while the session's Claude Code process does. The desktop app stops idle sessions' processes when too many are open or memory is short, and while one is stopped nothing checks GitLab and nothing can wake it. Links and waits are saved, so the first check after the session resumes (when you or another session send it a message) catches up on everything that happened meanwhile.
+- It runs only while the session's Claude Code process does. The desktop app stops idle sessions' processes when too many are open or memory is short, and while one is stopped nothing checks GitLab and nothing can wake it. Links and one-time wakes are saved, so the first check after the session resumes (when you or another session send it a message) catches up on everything that happened meanwhile.
 - It can't add to the desktop app's built-in pull-request features, which are GitHub-only.
 - It never approves, merges or runs jobs. The session does those with glab.
 
