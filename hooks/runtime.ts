@@ -5,7 +5,7 @@ import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { Arm, DeliveryChoice, EventName, HostHealth, IgnoreKey, IgnoredUsers, Link } from '../types'
 import { checkLink, describeArm, type CheckCfg, type CheckOutcome } from './check'
 import { parseTargets } from './deploy'
-import { choiceFor, pendingOnce, readDefaults, unlinksWhenDone, type Defaults } from './delivery'
+import { choiceFor, eventsOf, ISSUE_ARMS, MR_ARMS, pendingOnce, readDefaults, unlinksWhenDone, type Defaults } from './delivery'
 import { linkDetail, outageLine, wakeText } from './format'
 import { api, needsPerson, selfName, setupHelp, type FailKind } from './glab'
 import { linkKey, parseMr, shortName } from './mr-ref'
@@ -192,7 +192,7 @@ async function checkFailed(
   await hostOk($, link.host, now)
   if (out.gone) {
     await update($, links, all => without(all, link.key))
-    const msg = 'MR not found (deleted, moved, or no access); unlinked'
+    const msg = `${link.kind === 'issue' ? 'issue' : 'MR'} not found (deleted, moved, or no access); unlinked`
     if (link.arms.length) await queue($, link, [`${msg}; disarmed: ${link.arms.map(describeArm).join(', ')}`], [])
     else await queue($, link, [], [msg])
     return
@@ -200,7 +200,7 @@ async function checkFailed(
   if (out.kind === 'forbidden') {
     // It may be passing: keep the link, say so once, try again later.
     if (!link.isForbidden) {
-      const msg = "glab's user is not allowed to read this MR (403); still trying"
+      const msg = `glab's user is not allowed to read this ${link.kind === 'issue' ? 'issue' : 'MR'} (403); still trying`
       await queue($, link, link.arms.length ? [msg] : [], link.arms.length ? [] : [msg])
     }
     await patch($, link.key, { isForbidden: true, failing: undefined, nextCheckAt: now + rt.maxBackoffMs })
@@ -211,7 +211,7 @@ async function checkFailed(
   const failing = { since: old?.since ?? now, count: (old?.count ?? 0) + 1, isTold: old?.isTold ?? false }
   if (!failing.isTold && link.arms.length > 0 && now - failing.since >= rt.outageMs) {
     failing.isTold = true
-    await queue($, link, [`checks of this MR have failed for ${Math.round((now - failing.since) / 60000)} min (${out.kind}: ${out.detail}); still trying`], [])
+    await queue($, link, [`checks of this ${link.kind === 'issue' ? 'issue' : 'MR'} have failed for ${Math.round((now - failing.since) / 60000)} min (${out.kind}: ${out.detail}); still trying`], [])
   }
   await patch($, link.key, { failing, nextCheckAt: now + Math.min(60_000 * 2 ** (failing.count - 1), rt.maxBackoffMs) })
 }
@@ -371,6 +371,12 @@ async function linkAndCheckInner(
   const now = await $.clock.now()
   const key = linkKey(ref)
   const existing = (await read($, links))[key]
+  const what = ref.kind === 'issue' ? 'an issue' : 'a merge request'
+  const wrongEvents = Object.keys(changes.delivery ?? {}).filter(e => !eventsOf(ref).includes(e as EventName))
+  if (wrongEvents.length) return { error: `${wrongEvents.join(', ')} can't be set on ${what}. Use ${eventsOf(ref).join(', ')}.` }
+  if (arm && !(ref.kind === 'issue' ? ISSUE_ARMS : MR_ARMS).includes(arm.kind)) {
+    return { error: `${arm.kind} can't be waited for on ${what}. Use ${(ref.kind === 'issue' ? ISSUE_ARMS : MR_ARMS).join(', ')}.` }
+  }
   const makeArm = (spec: ArmSpec): Arm => {
     const made: Arm = { ...spec, id: `a${++rt.armCount}${now.toString(36).slice(-4)}`, armedAt: iso(now) }
     if (made.kind === 'comment' && !made.since) made.since = made.armedAt
@@ -462,7 +468,7 @@ export async function listText($: EngineInterface, rt: Runtime): Promise<string>
   for (const [host, h] of Object.entries(hs)) lines.push(outageLine(host, h, now))
   for (const problem of rt.settingsErrors) lines.push(`Settings problem: ${problem}`)
   const diag = await diagLine($, rt.sessionKey)
-  return [lines.length ? lines.join('\n') : 'No MRs are linked to this session.', diag].join('\n')
+  return [lines.length ? lines.join('\n') : 'No MRs or issues are linked to this session.', diag].join('\n')
 }
 
 /** The actions behind the tools: each saves the session's values when done. */

@@ -24,6 +24,11 @@ type Fake = {
   /** A second MR, !8, reading as !7 with these differences. */
   mr8?: Record<string, unknown>
   stateEvents?: { state: string; user: { username: string } }[]
+  /** Issue #5 of the same project. */
+  issue?: Record<string, unknown>
+  issueNotes?: { id: number; body: string; system: boolean; created_at: string; author: { username: string } }[]
+  labelEvents?: { action: string; label: { name: string }; user: { username: string } }[]
+  related?: { iid: number; title: string; web_url: string; author: { username: string } }[]
   /** The engine refuses the next wakes. */
   dropWakes?: number
 }
@@ -63,6 +68,10 @@ function world(on: On, g: Fake, store?: Record<string, unknown>) {
     if (path === 'user') return ok({ username: 'claude-bot' })
     const commit = path.match(/repository\/commits\/(\w+)$/)
     if (commit) return g.commits?.[commit[1]!] ? ok(g.commits[commit[1]!]) : bad('glab: 404 Not Found (HTTP 404)')
+    if (path.endsWith('/issues/5')) return g.issue ? ok(g.issue) : bad('glab: 404 Not Found (HTTP 404)')
+    if (path.includes('/issues/5/notes')) return ok([...(g.issueNotes ?? [])].reverse())
+    if (path.includes('/issues/5/resource_label_events')) return ok(g.labelEvents ?? [])
+    if (path.includes('/issues/5/related_merge_requests')) return ok(g.related ?? [])
     if (path.endsWith('/merge_requests/7')) return ok(g.mr)
     if (path.endsWith('/merge_requests/8')) return ok({ ...g.mr, ...g.mr8 })
     if (path.includes('/merge_requests/8/notes')) return ok([])
@@ -227,7 +236,7 @@ test('deployed waits for the merge, then for a target job in a pipeline containi
   expect(w.wakes[0]).toContain('no restart')
 
   const list = await call($, 'gitlab_linked_mrs', {})
-  expect(String(list.result)).toContain('No MRs are linked to this session.')
+  expect(String(list.result)).toContain('No MRs or issues are linked to this session.')
 })
 
 const denied = (r: any) => String(r.deny ?? r.text ?? '')
@@ -242,7 +251,7 @@ test('glab missing: the link is refused with install steps and nothing stays lin
   expect(denied(r)).toContain('brew install glab')
   expect(denied(r)).toContain('glabPath')
   g.missing = false
-  expect(String((await call($, 'gitlab_linked_mrs', {})).result)).toContain('No MRs are linked to this session.')
+  expect(String((await call($, 'gitlab_linked_mrs', {})).result)).toContain('No MRs or issues are linked to this session.')
 })
 
 test('not logged in (401, a bare ERROR, or a private 404): the arm is refused with the login command', async ($, on) => {
@@ -258,7 +267,7 @@ test('not logged in (401, a bare ERROR, or a private 404): the arm is refused wi
     expect(denied(r)).toContain('nothing was armed')
   }
   g.down = null; g.bareError = false; g.noLogin = false
-  expect(String((await call($, 'gitlab_linked_mrs', {})).result)).toContain('No MRs are linked to this session.')
+  expect(String((await call($, 'gitlab_linked_mrs', {})).result)).toContain('No MRs or issues are linked to this session.')
 })
 
 test('a login that fails after linking pauses checks, never wakes, and tells the next turn how to fix it', async ($, on) => {
@@ -862,7 +871,7 @@ test('merging wakes unless you did it, and the MR is then unlinked', async ($, o
   expect(t.w.wakes.length).toBe(1)
   expect(t.w.wakes[0]).toContain('app!7: merged by sam')
   expect(t.w.wakes[0]).toContain('unlinked (merged); nothing later on it will be reported')
-  expect(await t.status()).toContain('No MRs are linked')
+  expect(await t.status()).toContain('No MRs or issues are linked')
 })
 
 test('your own merge is silent, but a wait for it still fires', async ($, on) => {
@@ -1108,13 +1117,13 @@ test('a pending "once" keeps a merged MR linked only while its change can still 
   t.g.notes.push(note(1, 'sam', 'afterwards', 400))
   await t.change({ user_notes_count: 1 }, 301_000)
   expect(t.w.wakes.length).toBe(1)
-  expect(await t.status()).toContain('No MRs are linked')
+  expect(await t.status()).toContain('No MRs or issues are linked')
 })
 
 test('"once" for approvals on a merged MR does not keep it linked', async ($, on) => {
   const t = await linkedAt($, on, { delivery: { approved: 'once' } })
   await t.change({ state: 'merged', merge_user: { username: 'claude-bot' } })
-  expect(await t.status()).toContain('No MRs are linked')
+  expect(await t.status()).toContain('No MRs or issues are linked')
 })
 
 test('an approval wait met in the same check as the merge fires', async ($, on) => {
@@ -1191,7 +1200,7 @@ test('approvals that always fail do not hold up the merge', async ($, on) => {
   await t.change({ state: 'merged', merge_user: { username: 'lee' } })
   expect(t.w.wakes.length).toBe(1)
   for (let i = 0; i < 8; i++) await t.change({}, 301_000)
-  expect(await t.status()).toContain('No MRs are linked')
+  expect(await t.status()).toContain('No MRs or issues are linked')
   expect(await t.quietText()).toContain('could not read its approvals')
 })
 
@@ -1239,4 +1248,251 @@ test('approvers a wait just named are not listed again after a failed first read
   const r = await call($, 'gitlab_wait_for', { mr: URL, condition: 'approved' })
   expect(String(r.result)).toContain('met now: approved by amy')
   expect(String(r.result)).not.toContain('approved so far')
+})
+
+const ISSUE = 'https://gl.example.com:8443/grp/app/-/issues/5'
+
+async function issueAt($: any, on: On, input: Record<string, unknown> = {}, options: { labels?: string[] } = {}) {
+  const g = fakeGitlab()
+  g.issue = {
+    state: 'opened', title: 'Broken thing', web_url: ISSUE, user_notes_count: 0,
+    labels: options.labels ?? [], assignees: [], merge_requests_count: 0,
+  }
+  g.issueNotes = []
+  const clock = mock.clock(on, { now: T0 })
+  const w = world(on, g)
+  await start($)
+  const linked = await call($, 'gitlab_link_mr', { issue: ISSUE, ...input })
+  let secs = 10
+  const change = async (values: Record<string, unknown>, ms = 61_000) => {
+    secs += ms / 1000
+    g.issue = { ...g.issue, ...values }
+    await clock.advance(ms)
+  }
+  const say = async (by: string, text: string, system = false) => {
+    secs += 61
+    g.issueNotes!.push({ ...note(g.issueNotes!.length + 1, by, text, secs), system })
+    const people = g.issueNotes!.filter(n => !n.system).length
+    g.issue = { ...g.issue, user_notes_count: people }
+    await clock.advance(61_000)
+  }
+  const quietText = async () => {
+    await $.prompt.submit({ text: 'next' })
+    return w.contexts.at(-1)?.join('\n') ?? ''
+  }
+  const status = async () => String((await call($, 'gitlab_linked_mrs', {})).result)
+  return { g, w, clock, linked: String(linked.result), change, say, quietText, status }
+}
+
+test('an issue links, says how it behaves, and wakes for comments', async ($, on) => {
+  const t = await issueAt($, on)
+  expect(t.linked).toContain('app#5 · opened')
+  expect(t.linked).toContain('wakes you for: comments, closed, reopened')
+  expect(t.linked).toContain('added to your next message: label changes, assignee changes, merge request linked')
+  expect(t.linked).toContain('once closed: unlinks')
+  await t.say('claude-bot', 'mine')
+  expect(t.w.wakes.length).toBe(0)
+  await t.say('sam', 'it is still broken')
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('app#5: comment by sam: it is still broken')
+})
+
+test('an issue URL links too, and its MR events are refused', async ($, on) => {
+  const t = await issueAt($, on)
+  const r = await call($, 'gitlab_link_mr', { mr: ISSUE, delivery: { approved: 'off' } })
+  expect(JSON.stringify(r)).toContain("can't be set on an issue")
+  const w = await call($, 'gitlab_wait_for', { issue: ISSUE, condition: 'pipeline' })
+  expect(JSON.stringify(w)).toContain("can't be waited for on an issue")
+  const both = await call($, 'gitlab_wait_for', { mr: URL, issue: ISSUE, condition: 'comment' })
+  expect(JSON.stringify(both)).toContain('not both')
+  expect(await t.status()).not.toMatch(/one-time wait a\d/)
+})
+
+test('label changes are quiet by default and name who made them; yours are left out', async ($, on) => {
+  const t = await issueAt($, on)
+  t.g.labelEvents = [{ action: 'add', label: { name: 'bug' }, user: { username: 'sam' } }]
+  await t.change({ labels: ['bug'] })
+  t.g.labelEvents.push({ action: 'add', label: { name: 'mine' }, user: { username: 'claude-bot' } })
+  await t.change({ labels: ['bug', 'mine'] })
+  expect(t.w.wakes.length).toBe(0)
+  const q = await t.quietText()
+  expect(q).toContain('app#5: labels: bug added by sam')
+  expect(q).not.toContain('mine added')
+})
+
+test('a wait for one label fires when it is added, and once only', async ($, on) => {
+  const t = await issueAt($, on)
+  await call($, 'gitlab_wait_for', { issue: ISSUE, condition: 'label', label: 'Ready' })
+  t.g.labelEvents = [{ action: 'add', label: { name: 'other' }, user: { username: 'sam' } }]
+  await t.change({ labels: ['other'] })
+  expect(t.w.wakes.length).toBe(0)
+  t.g.labelEvents.push({ action: 'add', label: { name: 'ready' }, user: { username: 'claude-bot' } })
+  await t.change({ labels: ['other', 'ready'] })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('label Ready added')
+  await t.change({ labels: ['other'] })
+  await t.change({ labels: ['other', 'ready'] })
+  expect(t.w.wakes.length).toBe(1)
+})
+
+test('a wait for a label to be removed', async ($, on) => {
+  const t = await issueAt($, on, {}, { labels: ['blocked'] })
+  const r = await call($, 'gitlab_wait_for', { issue: ISSUE, condition: 'label', label: 'blocked', action: 'removed' })
+  expect(String(r.result)).toContain('one-time wait')
+  await t.change({ labels: [] })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('label blocked removed')
+})
+
+test('a failed label history read retries before naming nobody', async ($, on) => {
+  const t = await issueAt($, on)
+  t.g.refuse = { resource_label_events: 'glab: 502 Bad Gateway (HTTP 502)' }
+  await t.change({ labels: ['bug'] })
+  expect(await t.quietText()).not.toContain('labels:')
+  t.g.refuse = {}
+  t.g.labelEvents = [{ action: 'add', label: { name: 'bug' }, user: { username: 'claude-bot' } }]
+  await t.change({})
+  expect(await t.quietText()).not.toContain('labels:')
+  expect(await t.status()).toContain('labels: bug')
+})
+
+test('assignee changes name who made them, from the system notes', async ($, on) => {
+  const t = await issueAt($, on, { delivery: { assignees: 'always' } })
+  t.g.issueNotes!.push({ ...note(1, 'claude-bot', 'assigned to @claude-bot', 40), system: true })
+  await t.change({ assignees: [{ username: 'claude-bot' }] })
+  expect(t.w.wakes.length).toBe(0)
+  t.g.issueNotes!.push({ ...note(2, 'lead', 'assigned to @sam', 140), system: true })
+  await t.change({ assignees: [{ username: 'claude-bot' }, { username: 'sam' }] })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('app#5: assignees: +sam by lead')
+})
+
+test('a merge request linked to the issue is added quietly, unless you opened it', async ($, on) => {
+  const t = await issueAt($, on)
+  t.g.related = [{ iid: 9, title: 'Fix it', web_url: 'https://gl/mr/9', author: { username: 'claude-bot' } }]
+  await t.change({ merge_requests_count: 1 })
+  t.g.related.push({ iid: 10, title: 'Fix it properly', web_url: 'https://gl/mr/10', author: { username: 'sam' } })
+  await t.change({ merge_requests_count: 2 })
+  expect(t.w.wakes.length).toBe(0)
+  const q = await t.quietText()
+  expect(q).toContain('merge request !10 linked (Fix it properly, opened by sam)')
+  expect(q).not.toContain('!9 linked')
+})
+
+test('closing an issue wakes and unlinks it; your own close is silent', async ($, on) => {
+  const t = await issueAt($, on)
+  await t.change({ state: 'closed', closed_by: { username: 'sam' } })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('app#5: closed by sam')
+  expect(t.w.wakes[0]).not.toContain('without merging')
+  expect(await t.status()).toContain('No MRs or issues are linked')
+})
+
+test('with issue unlinking off in the settings, a closed issue stays and hears comments', { options: { unlinkIssueWhenClosed: false } }, async ($, on) => {
+  const t = await issueAt($, on)
+  await t.change({ state: 'closed', closed_by: { username: 'claude-bot' } })
+  expect(t.w.wakes.length).toBe(0)
+  expect(await t.status()).toContain('app#5 · closed')
+  t.g.issueNotes!.push(note(1, 'sam', 'why closed?', 200))
+  await t.change({ user_notes_count: 1 }, 301_000)
+  expect(t.w.wakes.length).toBe(1)
+})
+
+test('issue delivery defaults come from their own settings', { options: { issueDeliveryComment: 'quiet', deliveryLabels: 'always' } }, async ($, on) => {
+  const t = await issueAt($, on)
+  await t.say('sam', 'hello')
+  expect(t.w.wakes.length).toBe(0)
+  expect(await t.quietText()).toContain('comment by sam: hello')
+})
+
+test('a label change a wait reported is not reported again after a failed history read', async ($, on) => {
+  const t = await issueAt($, on, { delivery: { labels: 'always' } })
+  await call($, 'gitlab_wait_for', { issue: ISSUE, condition: 'label' })
+  t.g.refuse = { resource_label_events: 'glab: 502 Bad Gateway (HTTP 502)' }
+  await t.change({ labels: ['bug'] })
+  t.g.refuse = {}
+  t.g.labelEvents = [{ action: 'add', label: { name: 'bug' }, user: { username: 'sam' } }]
+  await t.change({})
+  await t.change({})
+  expect(t.w.wakes.length).toBe(1)
+})
+
+test('a merge request that only mentions the issue is found, and one linked while the first list failed', async ($, on) => {
+  const t = await issueAt($, on, { delivery: { mr_linked: 'always' } })
+  t.g.refuse = { related_merge_requests: 'glab: 502 Bad Gateway (HTTP 502)' }
+  await t.change({})
+  t.g.related = [{ iid: 3, title: 'Part of it', web_url: 'https://gl/mr/3', author: { username: 'sam' }, created_at: new Date(T0 + 90_000).toISOString() } as never]
+  await t.change({})
+  t.g.refuse = {}
+  await t.change({})
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('merge request !3 linked')
+  await t.change({})
+  expect(t.w.wakes.length).toBe(1)
+})
+
+test('assignee changes are credited by the person each note names', async ($, on) => {
+  const t = await issueAt($, on, { delivery: { assignees: 'always' } })
+  t.g.issueNotes!.push({ ...note(1, 'lead', 'assigned to @sam', 30), system: true })
+  t.g.issueNotes!.push({ ...note(2, 'claude-bot', 'assigned to @claude-bot', 31), system: true })
+  await t.change({ assignees: [{ username: 'claude-bot' }, { username: 'sam' }] })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('assignees: +sam by lead')
+  expect(t.w.wakes[0]).not.toContain('claude-bot')
+})
+
+test('an MR passed as issue is refused', async ($, on) => {
+  await issueAt($, on)
+  const r = await call($, 'gitlab_link_mr', { issue: URL })
+  expect(JSON.stringify(r)).toContain('pass it as mr')
+})
+
+test('a wait for one label leaves another label added with it to the delivery', async ($, on) => {
+  const t = await issueAt($, on)
+  await call($, 'gitlab_wait_for', { issue: ISSUE, condition: 'label', label: 'ready' })
+  t.g.labelEvents = [
+    { action: 'add', label: { name: 'ready' }, user: { username: 'sam' } },
+    { action: 'add', label: { name: 'bug' }, user: { username: 'lee' } },
+  ].map((x, i) => ({ ...x, id: i + 1 })) as never
+  await t.change({ labels: ['bug', 'ready'] })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('label ready added')
+  expect(t.w.wakes[0]).toContain('bug added by lee')
+  expect(t.w.wakes[0]).not.toContain('ready added by')
+})
+
+test('an mr_linked wait reports every merge request linked in that check', async ($, on) => {
+  const t = await issueAt($, on)
+  await call($, 'gitlab_wait_for', { issue: ISSUE, condition: 'mr_linked' })
+  t.g.related = [
+    { iid: 9, title: 'One', web_url: 'https://gl/mr/9', author: { username: 'sam' } },
+    { iid: 10, title: 'Two', web_url: 'https://gl/mr/10', author: { username: 'lee' } },
+  ]
+  await t.change({})
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('!9 linked')
+  expect(t.w.wakes[0]).toContain('!10 linked')
+})
+
+test('an assignment of a longer username is not credited to a shorter one', async ($, on) => {
+  const t = await issueAt($, on, { delivery: { assignees: 'always' } })
+  t.g.issueNotes!.push({ ...note(1, 'lead', 'assigned to @claude', 30), system: true })
+  t.g.issueNotes!.push({ ...note(2, 'claude-bot', 'assigned to @claude-x', 31), system: true })
+  await t.change({ assignees: [{ username: 'claude' }, { username: 'claude-x' }] })
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('+claude by lead')
+})
+
+test('turning linked merge requests back on does not replay ones linked while off', async ($, on) => {
+  const t = await issueAt($, on, { delivery: { mr_linked: 'off' } })
+  t.g.related = [{ iid: 9, title: 'While off', web_url: 'https://gl/mr/9', author: { username: 'sam' }, created_at: new Date(T0 + 70_000).toISOString() } as never]
+  await t.change({})
+  const r = await call($, 'gitlab_link_mr', { issue: ISSUE, delivery: { mr_linked: 'always' } })
+  expect(String(r.result)).not.toContain('While off')
+  await t.change({}, 76_000)
+  expect(t.w.wakes.length).toBe(0)
+  t.g.related.push({ iid: 10, title: 'After', web_url: 'https://gl/mr/10', author: { username: 'sam' } })
+  await t.change({})
+  expect(t.w.wakes.length).toBe(1)
+  expect(t.w.wakes[0]).toContain('!10 linked')
 })

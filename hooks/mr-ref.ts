@@ -3,17 +3,19 @@ import type { EngineInterface } from 'claude-code'
 
 import { api, setupHelp } from './glab'
 
-export type MrRef = { host: string; project: string; iid: number }
+export type MrRef = { host: string; project: string; iid: number; kind?: 'issue' }
 
-export const linkKey = (r: MrRef) => `${r.host}/${r.project}!${r.iid}`
+const mark = (r: { kind?: 'issue' }) => (r.kind === 'issue' ? '#' : '!')
 
-/** `app!168`: the short name used in wakes and the band. */
-export const shortName = (r: { project: string; iid: number }) =>
-  `${r.project.split('/').pop()}!${r.iid}`
+export const linkKey = (r: MrRef) => `${r.host}/${r.project}${mark(r)}${r.iid}`
+
+/** `app!168` or `app#45`: the short name used in wakes and the band. */
+export const shortName = (r: { project: string; iid: number; kind?: 'issue' }) =>
+  `${r.project.split('/').pop()}${mark(r)}${r.iid}`
 
 /**
- * Accepts an MR URL, `group/project!123`, or `!123` / `123` for the project of
- * the session's own repository.
+ * Accepts an MR or issue URL, `group/project!123` or `group/project#45`, or `!123`,
+ * `123` or `#45` for the project of the session's own repository.
  */
 export async function parseMr(
   $: EngineInterface,
@@ -21,27 +23,28 @@ export async function parseMr(
   glabPath: string,
 ): Promise<MrRef | { error: string }> {
   const s = text.trim()
-  const url = s.match(/^https?:\/\/([^/]+)\/(.+?)\/-\/merge_requests\/(\d+)/)
-  if (url) return { host: url[1]!, project: url[2]!, iid: Number(url[3]) }
+  const url = s.match(/^https?:\/\/([^/]+)\/(.+?)\/-\/(merge_requests|issues)\/(\d+)/)
+  if (url) return { host: url[1]!, project: url[2]!, iid: Number(url[4]), ...(url[3] === 'issues' ? { kind: 'issue' as const } : {}) }
 
-  const full = s.match(/^([\w.-]+(?:\/[\w.-]+)+)!(\d+)$/)
-  const bare = s.match(/^!?(\d+)$/)
+  const full = s.match(/^([\w.-]+(?:\/[\w.-]+)+)([!#])(\d+)$/)
+  const bare = s.match(/^([!#]?)(\d+)$/)
   if (!full && !bare) {
-    return { error: `Not an MR: "${s}". Give its URL, group/project!123, or !123.` }
+    return { error: `Not an MR or issue: "${s}". Give its URL, group/project!123 or group/project#45, or !123 or #45.` }
   }
+  const kind = (full?.[2] ?? bare?.[1]) === '#' ? { kind: 'issue' as const } : {}
   const repo = await repoOfSession($, glabPath)
   if (full) {
     // The host: the session repository's, else GITLAB_HOST (glab's own default
     // when set), else the one host glab is logged in to.
-    if (!('error' in repo)) return { host: repo.host, project: full[1]!, iid: Number(full[2]) }
+    if (!('error' in repo)) return { host: repo.host, project: full[1]!, iid: Number(full[3]), ...kind }
     const fromEnv = await envHost($)
-    if (fromEnv) return { host: fromEnv, project: full[1]!, iid: Number(full[2]) }
+    if (fromEnv) return { host: fromEnv, project: full[1]!, iid: Number(full[3]), ...kind }
     const only = await onlyGlabHost($, glabPath)
     if ('error' in only) return { error: `Can't tell which GitLab host ${full[1]} is on: ${only.error}` }
-    return { host: only.host, project: full[1]!, iid: Number(full[2]) }
+    return { host: only.host, project: full[1]!, iid: Number(full[3]), ...kind }
   }
   if ('error' in repo) return repo
-  return { host: repo.host, project: repo.project, iid: Number(bare![1]) }
+  return { host: repo.host, project: repo.project, iid: Number(bare![2]), ...kind }
 }
 
 /** GITLAB_HOST as glab reads it: a host (with any port), or a URL whose host is taken. */
@@ -69,9 +72,9 @@ async function onlyGlabHost($: EngineInterface, glabPath: string): Promise<{ hos
     const hosts = [...new Set([...`${out.stdout}\n${out.stderr}`.matchAll(/Logged in to (\S+) as/g)].map(m => m[1]!))]
     if (hosts.length === 1) return { host: hosts[0]! }
     if (hosts.length === 0) {
-      return { error: 'glab is not logged in to any GitLab host. Give the MR URL, and have the person log in with `glab auth login --hostname <host>`.' }
+      return { error: 'glab is not logged in to any GitLab host. Give the URL, and have the person log in with `glab auth login --hostname <host>`.' }
     }
-    return { error: `glab is logged in to several hosts (${hosts.join(', ')}). Give the MR URL instead.` }
+    return { error: `glab is logged in to several hosts (${hosts.join(', ')}). Give the URL instead.` }
   }
   return { error: setupHelp('missing', '<your GitLab host>') ?? 'glab is not installed.' }
 }
@@ -100,5 +103,5 @@ async function repoOfSession(
     if (web) return { host: web[1]!, project: ssh[2]! }
     return { host: ssh[1]!, project: ssh[2]! }
   }
-  return { error: 'This session is not in a GitLab repository; give the MR URL or group/project!123.' }
+  return { error: 'This session is not in a GitLab repository; give the URL, group/project!123 or group/project#45.' }
 }

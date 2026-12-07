@@ -1,10 +1,10 @@
-// gitlab-link: link GitLab MRs to a session. Each kind of change wakes it, rides
+// gitlab-link: link GitLab MRs and issues to a session. Each kind of change wakes it, rides
 // along on its next turn or is dropped, as the settings or the link say.
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { ArmKind, DeliveryChoice, EventName } from '../types'
-import { CHOICES, checkIgnored, EVENTS, PERSON_EVENTS } from './delivery'
+import { ALL_EVENTS, CHOICES, checkIgnored, ISSUE_ARMS, MR_ARMS, PERSON_EVENTS } from './delivery'
 import { linkStatus, outageLine, quietText, wakeRow } from './format'
 import { restore, save } from './persist'
 import { deliver, linkAndCheck, listText, makeRuntime, tick, unarm, unlink, type LinkChanges } from './runtime'
@@ -14,22 +14,34 @@ const links = atom({ plugin: 'gitlab-link', key: 'links' } as const, {}, { shape
 const health = atom({ plugin: 'gitlab-link', key: 'health' } as const, {}, { shape: 'health-1' })
 const quiet = atom({ plugin: 'gitlab-link', key: 'quiet' } as const, [], { shape: 'lines-1' })
 const TICK_MS = 15_000
-const KINDS: ArmKind[] = ['pipeline', 'job', 'comment', 'approved', 'merged', 'closed', 'reopened', 'conflict', 'deployed']
+const KINDS: ArmKind[] = [...new Set([...MR_ARMS, ...ISSUE_ARMS])]
 const tool = <N extends string>(name: N) => ({ tool: `mcp__gitlab-link__${name}` as const })
-const mrProp = { type: 'string', description: 'The MR: its URL, group/project!123, or !123 for this repository.' }
+const mrProp = { type: 'string', description: 'A merge request: its URL, group/project!123, or !123 for this repository.' }
+const issueProp = { type: 'string', description: 'An issue, instead of mr: its URL, group/project#45, or #45 or 45 for this repository.' }
+
+/** The MR or issue a call names, as one reference. */
+function targetOf(i: { mr?: string; issue?: string }): string | { error: string } {
+  const mr = i.mr?.trim()
+  const issue = i.issue?.trim()
+  if (mr && issue) return { error: 'Give mr or issue, not both.' }
+  if (issue && (issue.includes('!') || issue.includes('/merge_requests/'))) return { error: `${issue} is a merge request: pass it as mr.` }
+  if (issue) return /^\d+$/.test(issue) ? `#${issue}` : issue
+  if (mr) return mr
+  return { error: 'Give mr (a merge request) or issue.' }
+}
 
 const LINK_DOC =
-  'Link a GitLab merge request to this session (gitlab.com or self-hosted, through glab), or change how a linked one behaves. Each kind of change is delivered as the user\'s settings or this link say: "always" wakes the session each time, "quiet" adds it to your next message, "off" says nothing. The answer lists what wakes this link, what is quiet, who is ignored and what happens after merge or close; tell the user. Change delivery, ignored_users or unlink_when_done only when the user asks. Do not poll GitLab yourself for a linked MR.'
+  'Link a GitLab merge request (mr) or issue to this session (gitlab.com or self-hosted, through glab), or change how a linked one behaves. Each kind of change is delivered as the user\'s settings or this link say: "always" wakes the session each time, "quiet" adds it to your next message, "off" says nothing. Merge request events: comment, approved, merged, closed, reopened, conflict, pipeline_failed, pipeline_succeeded. Issue events: comment, closed, reopened, labels, assignees, mr_linked. The answer lists what wakes this link, what is quiet, who is ignored and what happens once it is done; tell the user. Change delivery, ignored_users or unlink_when_done only when the user asks. Do not poll GitLab yourself for a linked MR or issue.'
 
 const WAIT_DOC =
-  'Add a one-time wake for one condition on a GitLab MR (links it if needed). It works whatever the delivery settings are and leaves them alone: the session is woken once when it is met, then the wait is gone. If it is already met, this returns that at once and nothing stays waiting. Conditions: pipeline (the head pipeline of the current commit reaches a final status; status=failed or success for that result only), job (job_id finishes), comment (a new comment from someone not ignored; from=username for one person, even an ignored one, or @me), approved, merged, closed, reopened, conflict, deployed (target = a configured deploy target or a GitLab environment name; job = require one job of the target; waits for the merge first). If the user wants only one more wake for something set to "always", use gitlab_link_mr with delivery "once" instead.'
+  'Add a one-time wake for one condition on a GitLab merge request (mr) or issue (links it if needed). It works whatever the delivery settings are and leaves them alone: the session is woken once when it is met, then the wait is gone. If it is already met, this returns that at once and nothing stays waiting. Merge request conditions: pipeline (the head pipeline of the current commit reaches a final status; status=failed or success for that result only), job (job_id finishes), comment (a new comment from someone not ignored; from=username for one person, even an ignored one, or @me), approved, merged, closed, reopened, conflict, deployed (target = a configured deploy target or a GitLab environment name; job = require one job of the target; waits for the merge first). Issue conditions: comment, closed, reopened, label (label = one label, action = added or removed; without label, any label change), assignees, mr_linked. If the user wants only one more wake for something set to "always", use gitlab_link_mr with delivery "once" instead.'
 
 /** The link changes a call asks for, or why they are wrong. */
 function readChanges(i: {
   delivery?: Record<string, string>; ignored_users?: Record<string, unknown>; unlink_when_done?: unknown
 }): LinkChanges | { error: string } {
   for (const [e, c] of Object.entries(i.delivery ?? {})) {
-    if (!EVENTS.includes(e as EventName)) return { error: `Unknown event ${e}. Use ${EVENTS.join(', ')}.` }
+    if (!ALL_EVENTS.includes(e as EventName)) return { error: `Unknown event ${e}. Use ${ALL_EVENTS.join(', ')}.` }
     if (![...CHOICES, 'once', 'default'].includes(c as DeliveryChoice)) return { error: `delivery.${e} must be ${CHOICES.join(', ')}, once or default.` }
   }
   for (const [key, users] of Object.entries(i.ignored_users ?? {})) {
@@ -55,10 +67,11 @@ export const register: Register = (on, options) => {
         type: 'object',
         properties: {
           mr: mrProp,
+          issue: issueProp,
           delivery: {
             type: 'object',
             description: 'This link\'s own delivery per event. "once": wake for the next change only (not one already there), then go back to the earlier choice ("quiet" if it was "always"). "default": use the settings.',
-            properties: Object.fromEntries(EVENTS.map(e => [e, { type: 'string', enum: [...CHOICES, 'once', 'default'] }])),
+            properties: Object.fromEntries(ALL_EVENTS.map(e => [e, { type: 'string', enum: [...CHOICES, 'once', 'default'] }])),
             additionalProperties: false,
           },
           ignored_users: {
@@ -72,7 +85,6 @@ export const register: Register = (on, options) => {
             anyOf: [{ type: 'boolean' }, { type: 'string', enum: ['default'] }],
           },
         },
-        required: ['mr'],
       },
     })
     await $.tool.register({
@@ -83,6 +95,7 @@ export const register: Register = (on, options) => {
         type: 'object',
         properties: {
           mr: mrProp,
+          issue: issueProp,
           condition: { type: 'string', enum: KINDS },
           status: { type: 'string', enum: ['any', 'failed', 'success'], description: 'pipeline: any final status (default), or failed or success only.' },
           job_id: { type: 'number', description: 'job: the job id.' },
@@ -90,38 +103,39 @@ export const register: Register = (on, options) => {
           since: { type: 'string', description: 'comment: count comments after this ISO time (default: now).' },
           target: { type: 'string', description: 'deployed: the deploy target or environment.' },
           job: { type: 'string', description: 'deployed: require this one job of the target.' },
+          label: { type: 'string', description: 'label (issues): this label only; without it, any label change.' },
+          action: { type: 'string', enum: ['added', 'removed'], description: 'label: wait for it to be added (default) or removed.' },
         },
-        required: ['mr', 'condition'],
+        required: ['condition'],
       },
     })
     await $.tool.register({
       name: 'gitlab_unarm',
-      description: 'Disarm conditions on a linked MR: one by arm_id, all of one condition, or all.',
+      description: 'Remove one-time waits on a linked MR or issue: one by arm_id, all of one condition, or all.',
       inputSchema: {
         type: 'object',
-        properties: { mr: mrProp, arm_id: { type: 'string' }, condition: { type: 'string', enum: KINDS } },
-        required: ['mr'],
+        properties: { mr: mrProp, issue: issueProp, arm_id: { type: 'string' }, condition: { type: 'string', enum: KINDS } },
       },
     })
     await $.tool.register({
       name: 'gitlab_unlink_mr',
-      description: 'Unlink an MR from this session; its armed conditions go with it.',
-      inputSchema: { type: 'object', properties: { mr: mrProp }, required: ['mr'] },
+      description: 'Unlink an MR or issue from this session; its waits go with it.',
+      inputSchema: { type: 'object', properties: { mr: mrProp, issue: issueProp } },
     })
     await $.tool.register({
       name: 'gitlab_linked_mrs',
-      description: "List this session's linked MRs, their status, armed conditions and any GitLab outage.",
+      description: "List this session's linked MRs and issues, their status, how each behaves, their waits and any GitLab outage.",
       inputSchema: { type: 'object', properties: {} },
     })
     await $.command.register({
       name: 'gitlab-link',
-      description: 'Link a GitLab MR to this session, or list the linked MRs',
-      argumentHint: '[MR url | group/project!123 | !123]',
+      description: 'Link a GitLab MR or issue to this session, or list what is linked',
+      argumentHint: '[MR or issue url | group/project!123 | group/project#45 | !123 | #45]',
     })
     await $.command.register({
       name: 'gitlab-unlink',
-      description: 'Unlink a GitLab MR from this session',
-      argumentHint: '<MR url | group/project!123 | !123>',
+      description: 'Unlink a GitLab MR or issue from this session',
+      argumentHint: '<MR or issue url | group/project!123 | group/project#45 | !123 | #45>',
     })
     rt.sessionKey = (await $.session.info()).transcriptPath
     await restore($, rt.sessionKey)
@@ -131,39 +145,50 @@ export const register: Register = (on, options) => {
 
   on('tool.run', tool('gitlab_link_mr'), async ($, e) => {
     const i = e as unknown as {
-      mr: string; delivery?: Record<string, string>; ignored_users?: Record<string, unknown>
+      mr?: string; issue?: string; delivery?: Record<string, string>; ignored_users?: Record<string, unknown>
       unlink_when_done?: boolean | 'default'
     }
     const changes = readChanges(i)
     if ('error' in changes) return { deny: changes.error }
-    const r = await linkAndCheck($, rt, i.mr, changes)
+    const target = targetOf(i)
+    if (typeof target !== 'string') return { deny: target.error }
+    const r = await linkAndCheck($, rt, target, changes)
     return 'error' in r ? { deny: r.error } : { result: r.text }
   })
 
   on('tool.run', tool('gitlab_wait_for'), async ($, e) => {
     const i = e as unknown as {
-      mr: string; condition: ArmKind; status?: 'any' | 'failed' | 'success'; job_id?: number
-      from?: string; since?: string; target?: string; job?: string
+      mr?: string; issue?: string; condition: ArmKind; status?: 'any' | 'failed' | 'success'; job_id?: number
+      from?: string; since?: string; target?: string; job?: string; label?: string; action?: 'added' | 'removed'
     }
     if (!KINDS.includes(i.condition)) return { deny: `Unknown condition ${i.condition}.` }
     if (i.status !== undefined && !['any', 'failed', 'success'].includes(i.status)) return { deny: 'status must be any, failed or success.' }
     if (i.condition === 'job' && !i.job_id) return { deny: 'job needs job_id.' }
     if (i.condition === 'deployed' && !i.target) return { deny: 'deployed needs target.' }
     if (i.since && Number.isNaN(Date.parse(i.since))) return { deny: `since is not a time: "${i.since}". Use ISO 8601.` }
-    const r = await linkAndCheck($, rt, i.mr, {}, {
+    if (i.action !== undefined && i.action !== 'added' && i.action !== 'removed') return { deny: 'action must be added or removed.' }
+    const where = targetOf(i)
+    if (typeof where !== 'string') return { deny: where.error }
+    const r = await linkAndCheck($, rt, where, {}, {
       kind: i.condition, status: i.status, jobId: i.job_id, from: i.from,
       since: i.since, target: i.target, job: i.job,
+      ...(i.condition === 'label' ? { label: i.label?.trim() || undefined, action: i.label ? i.action ?? 'added' : undefined } : {}),
     })
     return 'error' in r ? { deny: r.error } : { result: r.text }
   })
 
   on('tool.run', tool('gitlab_unarm'), async ($, e) => {
-    const i = e as unknown as { mr: string; arm_id?: string; condition?: string }
-    return { result: await unarm($, rt, i.mr, i.arm_id, i.condition) }
+    const i = e as unknown as { mr?: string; issue?: string; arm_id?: string; condition?: string }
+    const target = targetOf(i)
+    if (typeof target !== 'string') return { deny: target.error }
+    return { result: await unarm($, rt, target, i.arm_id, i.condition) }
   })
 
-  on('tool.run', tool('gitlab_unlink_mr'), async ($, e) =>
-    ({ result: await unlink($, rt, (e as unknown as { mr: string }).mr) }))
+  on('tool.run', tool('gitlab_unlink_mr'), async ($, e) => {
+    const target = targetOf(e as unknown as { mr?: string; issue?: string })
+    if (typeof target !== 'string') return { deny: target.error }
+    return { result: await unlink($, rt, target) }
+  })
 
   on('tool.run', tool('gitlab_linked_mrs'), async $ => ({ result: await listText($, rt) }))
 

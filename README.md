@@ -2,7 +2,7 @@
 
 # gitlab-link
 
-A Claude Code mod that links GitLab merge requests to a session, on gitlab.com or any self-hosted GitLab, and wakes the session for the changes you choose. The session never has to poll.
+A Claude Code mod that links GitLab merge requests and issues to a session, on gitlab.com or any self-hosted GitLab, and wakes the session for the changes you choose. The session never has to poll.
 
 ## Why
 
@@ -74,13 +74,13 @@ claude plugin uninstall gitlab-link@claude-gitlab-link
 
 ## Use
 
-The model gets these tools; people get `/gitlab-link [MR]` and `/gitlab-unlink <MR>`.
+The model gets these tools; people get `/gitlab-link [MR or issue]` and `/gitlab-unlink <MR or issue>`.
 
-An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
+An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. An issue is named the same way with `#`: its URL, `group/project#45` or `#45`; the tools take it as `issue` in place of `mr`. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
 
 | Tool | What it does |
 | --- | --- |
-| `gitlab_link_mr` | Links an MR and returns its status and how it behaves. On a linked MR, changes its delivery, ignored users or unlinking. |
+| `gitlab_link_mr` | Links an MR or issue and returns its status and how it behaves. On a linked MR, changes its delivery, ignored users or unlinking. |
 | `gitlab_wait_for` | Adds a one-time wake for one condition. It leaves your delivery choices alone. If the condition is already met, the tool says so at once. |
 | `gitlab_unarm` | Removes one wait by id, every wait of one kind, or all. |
 | `gitlab_unlink_mr` | Unlinks an MR. |
@@ -126,7 +126,7 @@ The `ignoredUsers` setting says whose changes you don't want to hear about. `@me
 }
 ```
 
-The keys are `all`, `comment`, `approved`, `merged`, `closed` and `reopened`. A user is ignored for an event when listed under `all` or under that event. A specific MR can have its own lists; each replaces the default list under the same key. To hear when you merge but not your own comments, use `{"all":[],"comment":["@me"]}`.
+The keys are `all`, `comment`, `approved`, `merged`, `closed`, `reopened`, `labels`, `assignees` and `mr_linked`. A user is ignored for an event when listed under `all` or under that event. A specific MR can have its own lists; each replaces the default list under the same key. To hear when you merge but not your own comments, use `{"all":[],"comment":["@me"]}`.
 
 - An ignored change neither wakes you nor is added quietly. Pipelines and conflicts are never ignored, even when your push caused them.
 - A one-time wait for a state (`merged`, `approved`, `closed`, `reopened`) fires whoever did it. A `comment` wait skips ignored users unless it names one with `from`.
@@ -148,6 +148,25 @@ The keys are `all`, `comment`, `approved`, `merged`, `closed` and `reopened`. A 
 | `deployed` | A deploy containing the MR's merge (or squash) commit finishes, with success, failure or cancellation. It waits for the merge first. A success wins over an earlier failure. A failure waits while a newer deploy is running, and once reported isn't reported again: add the wait again for the retry. |
 
 A wait that can no longer fire, such as `approved` on a closed MR, is removed and reported in one wake. So is a wait GitLab refuses to answer, such as a job id that doesn't exist or deployments glab's user may not read; the host's other checks carry on.
+
+### Issues
+
+A linked issue works like an MR, with its own events and its own default delivery settings (`issueDelivery…`):
+
+| Event | Default |
+| --- | --- |
+| `comment`: a new comment | always |
+| `closed` | always |
+| `reopened` | always |
+| `labels`: labels added or removed | quiet |
+| `assignees`: assignees added or removed | quiet |
+| `mr_linked`: a merge request is linked to the issue | quiet |
+
+Each line names who made the change, so the ignored-user lists apply; `labels`, `assignees` and `mr_linked` are keys there too. For `mr_linked`, the person is whoever opened the merge request; it covers any merge request GitLab lists as related, including one that only mentions the issue, and costs one extra request per check while it isn't off. If GitLab can't say who made a label or assignee change after a few checks, it is delivered without a name. A moved issue is reported as moved and closed here.
+
+One-time waits on an issue: `comment`, `closed`, `reopened`, `label` (with `label` set, that label being added, or removed with `action: removed`; without it, any label change), `assignees` and `mr_linked`.
+
+**Unlink issues after close** (`unlinkIssueWhenClosed`, on by default) works like the MR setting below.
 
 ### After a merge or close
 
@@ -196,13 +215,16 @@ Set these in `/config`, or under `pluginConfigs["gitlab-link"].options` in `~/.c
 
 | Setting | Default | What it sets |
 | --- | --- | --- |
-| `intervalSeconds` | 60 | Seconds between checks of a linked open MR. |
-| `mergedIntervalSeconds` | 300 | Seconds between checks of a merged or closed MR that is still linked and has no `deployed` wait. |
+| `intervalSeconds` | 60 | Seconds between checks of a linked open MR or issue. |
+| `mergedIntervalSeconds` | 300 | Seconds between checks of a merged or closed MR, or a closed issue, that is still linked and has no `deployed` wait. |
 | `maxBackoffSeconds` | 600 | The longest wait between retries while GitLab is unreachable. |
 | `outageWakeMinutes` | 60 | How long an outage lasts before the one wake (only while a one-time wait is pending). |
 | `deliveryComment`, `deliveryApproved`, `deliveryMerged`, `deliveryClosed`, `deliveryReopened`, `deliveryConflict`, `deliveryPipelineFailed` | `always` | Default [delivery](#delivery) of each event: `always`, `quiet` or `off`. |
 | `deliveryPipelineSucceeded` | `quiet` | The same, for a successful pipeline. |
 | `ignoredUsers` | `{"all":["@me"]}` | Whose changes to [ignore](#ignored-users). |
+| `issueDeliveryComment`, `issueDeliveryClosed`, `issueDeliveryReopened` | `always` | Default delivery of each [issue](#issues) event. |
+| `issueDeliveryLabels`, `issueDeliveryAssignees`, `issueDeliveryMrLinked` | `quiet` | The same. |
+| `unlinkIssueWhenClosed` | `true` | Unlink a closed issue once no one-time wait remains. |
 | `unlinkWhenDone` | `true` | [Unlink after merge or close](#after-a-merge-or-close). |
 | `deployTargets` | `{}` | Named deploy targets per project, as JSON (see above). |
 | `glabPath` | `glab` | The glab executable. Left as `glab`, `/opt/homebrew/bin` and `/usr/local/bin` are tried too. |

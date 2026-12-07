@@ -16,6 +16,8 @@ export function linkStatus(link: Link): string {
       parts.push(`pipeline ${s.pipelineStatus}${stale}`)
     }
     if (s.hasConflicts) parts.push('conflicts')
+    if (link.kind === 'issue' && s.labels?.length) parts.push(`labels: ${s.labels.join(', ')}`)
+    if (link.kind === 'issue' && s.assignees?.length) parts.push(`assigned: ${s.assignees.join(', ')}`)
   }
   if (link.arms.length > 0) parts.push(`waiting: ${link.arms.map(describeArm).join(', ')}`)
   if (link.failing) parts.push('checks failing')
@@ -87,7 +89,7 @@ export function quietText(lines: string[]): string {
   const cut = lines.length - shown.length
   return [
     '<gitlab-mr-updates>',
-    'Changes on linked MRs since your last turn that did not wake you (from the gitlab-link mod):',
+    'Changes on linked MRs and issues since your last turn that did not wake you (from the gitlab-link mod):',
     ...(hasComment(shown) ? [QUOTE_NOTE] : []),
     ...shown.map(l => `- ${defang(l)}`),
     ...(cut > 0 ? [`(${cut} earlier lines left out)`] : []),

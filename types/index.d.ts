@@ -8,11 +8,14 @@ export type EventName =
   | 'conflict'
   | 'pipeline_failed'
   | 'pipeline_succeeded'
+  | 'labels'
+  | 'assignees'
+  | 'mr_linked'
 
 /** always: wake each time. quiet: add to the next message. off: say nothing. */
 export type DeliveryChoice = 'always' | 'quiet' | 'off'
 
-export type IgnoreKey = 'all' | 'comment' | 'approved' | 'merged' | 'closed' | 'reopened'
+export type IgnoreKey = 'all' | 'comment' | 'approved' | 'merged' | 'closed' | 'reopened' | 'labels' | 'assignees' | 'mr_linked'
 export type IgnoredUsers = Partial<Record<IgnoreKey, string[]>>
 
 /** A condition a session arms; each fires once, then disarms. */
@@ -26,6 +29,9 @@ export type ArmKind =
   | 'reopened'
   | 'conflict'
   | 'deployed'
+  | 'label'
+  | 'assignees'
+  | 'mr_linked'
 
 export type Arm = {
   id: string
@@ -43,6 +49,10 @@ export type Arm = {
   target?: string
   /** deployed: wait for this one job of the target only. */
   job?: string
+  /** label: this label only; without it, any change to the labels. */
+  label?: string
+  /** label: whether the label is to be added (the default) or removed. */
+  action?: 'added' | 'removed'
 }
 
 /** What one check read of an MR. */
@@ -62,9 +72,20 @@ export type Snapshot = {
   deployCommit: string | null
   /** Who has approved; absent until the approvals have been read. */
   approvedBy?: string[]
+  /** Issues: labels and assignees, sorted. */
+  labels?: string[]
+  assignees?: string[]
+  /** Issues: the related merge requests (web URLs); absent until a list has been read. */
+  relatedMrs?: string[]
+  /** Issues: with no list to compare with, merge requests opened after this are news. */
+  mrsSince?: string
+  /** Issues: moved to another project. */
+  isMoved?: boolean
 }
 
 export type Link = {
+  /** Absent for a merge request. */
+  kind?: 'issue'
   key: string
   host: string
   project: string
@@ -83,6 +104,9 @@ export type Link = {
     reopen?: number
     /** A wait reported that reopening: the retry must not repeat it. */
     isReopenTold?: boolean
+    /** Issues: changes whose author is still to be read, by kind: the tries so far. */
+    labels?: number
+    assignees?: number
   }
   /** Checks for which a finished MR has stayed linked to retry a failed read. */
   held?: number

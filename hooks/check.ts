@@ -1,4 +1,4 @@
-// One check of one linked MR: read GitLab, compare with the last snapshot, and
+// One check of one linked MR or issue: read GitLab, compare with the last snapshot, and
 // sort what changed into wake lines (a one-time wait, or a change set to always
 // wake) and quiet lines (attached to the session's next turn).
 import type { EngineInterface } from 'claude-code'
@@ -29,6 +29,12 @@ type MrJson = {
   merged_by?: { username: string } | null
   closed_by?: { username: string } | null
   head_pipeline: { id: number; sha: string; status: string; web_url: string; ref?: string } | null
+}
+
+type IssueJson = {
+  labels?: string[]
+  assignees?: { username: string }[]
+  moved_to_id?: number | null
 }
 
 type Note = { body: string; system: boolean; created_at: string; author: { username: string }; id: number }
@@ -67,12 +73,37 @@ export function toSnapshot(mr: MrJson): Snapshot {
   }
 }
 
+export function issueSnapshot(i: MrJson & IssueJson): Snapshot {
+  return {
+    state: i.state,
+    title: i.title,
+    webUrl: i.web_url,
+    sha: '',
+    pipelineId: null,
+    pipelineSha: null,
+    pipelineStatus: null,
+    pipelineUrl: null,
+    hasConflicts: false,
+    notesCount: i.user_notes_count,
+    deployCommit: null,
+    labels: [...(i.labels ?? [])].sort(),
+    assignees: (i.assignees ?? []).map(a => a.username).sort(),
+    isMoved: !!i.moved_to_id,
+  }
+}
+
+const same = (a: string[] | undefined, b: string[] | undefined) => (a ?? []).join('\n') === (b ?? []).join('\n')
+const gained = (from: string[] | undefined, to: string[] | undefined) => (to ?? []).filter(x => !(from ?? []).includes(x))
+
 export const describeArm = (a: Arm) => {
   switch (a.kind) {
     case 'pipeline': return a.status === 'failed' ? 'pipeline (failed only)' : a.status === 'success' ? 'pipeline (success only)' : 'pipeline'
     case 'job': return `job ${a.jobId}`
     case 'comment': return a.from ? `comment from ${a.from}` : 'comment'
     case 'deployed': return `deployed ${a.target}${a.job ? ` (${a.job})` : ''}`
+    case 'label': return a.label ? `label ${a.label} ${a.action ?? 'added'}` : 'label change'
+    case 'assignees': return 'assignee change'
+    case 'mr_linked': return 'merge request linked'
     default: return a.kind
   }
 }
@@ -83,30 +114,34 @@ export async function checkLink(
   cfg: CheckCfg,
 ): Promise<CheckOutcome> {
   const { host, project, iid } = link
-  const base = `projects/${enc(project)}/merge_requests/${iid}`
+  const isIssue = link.kind === 'issue'
+  const noun = isIssue ? 'issue' : 'MR'
+  const base = `projects/${enc(project)}/${isIssue ? 'issues' : 'merge_requests'}/${iid}`
   const get = <T>(path: string) => api<T>($, host, path, cfg.glabPath)
   const fail = (r: { kind: FailKind; detail: string }): CheckOutcome =>
     ({ ok: false, kind: r.kind, detail: r.detail, gone: false })
 
-  const mr = await get<MrJson>(base)
+  const mr = await get<MrJson & IssueJson>(base)
   if (!mr.ok) return { ok: false, kind: mr.kind, detail: mr.detail, gone: mr.kind === 'notfound' }
-  const cur = toSnapshot(mr.data)
+  const cur = isIssue ? issueSnapshot(mr.data) : toSnapshot(mr.data)
   const prev = link.snap
-  // `locked` lasts only while a merge is being made, and may fall back to opened.
-  if (cur.state === 'locked') cur.state = prev?.state ?? 'opened'
-  if (!cur.hasConflicts && RECHECKING.has(mr.data.merge_status ?? '')) {
-    cur.hasConflicts = prev?.hasConflicts ?? false
-    cur.isConflictUnknown = prev ? prev.isConflictUnknown : true
-  }
-  // A merged-results or merge-train pipeline runs on a temporary merge commit: it is
-  // the head's pipeline when the head is a parent of that commit.
-  const head = mr.data.head_pipeline
-  if (head && head.sha !== cur.sha && new RegExp(`^refs/merge-requests/${iid}/(merge|train)$`).test(head.ref ?? '')) {
-    if (prev?.pipelineId === head.id && prev.sha === cur.sha && prev.pipelineSha === cur.sha) cur.pipelineSha = cur.sha
-    else {
-      const commit = await get<{ parent_ids?: string[] }>(`projects/${enc(project)}/repository/commits/${head.sha}`)
-      if (!commit.ok && commit.kind !== 'notfound') return fail(commit)
-      if (commit.ok && commit.data.parent_ids?.includes(cur.sha)) cur.pipelineSha = cur.sha
+  if (!isIssue) {
+    // `locked` lasts only while a merge is being made, and may fall back to opened.
+    if (cur.state === 'locked') cur.state = prev?.state ?? 'opened'
+    if (!cur.hasConflicts && RECHECKING.has(mr.data.merge_status ?? '')) {
+      cur.hasConflicts = prev?.hasConflicts ?? false
+      cur.isConflictUnknown = prev ? prev.isConflictUnknown : true
+    }
+    // A merged-results or merge-train pipeline runs on a temporary merge commit: it is
+    // the head's pipeline when the head is a parent of that commit.
+    const head = mr.data.head_pipeline
+    if (head && head.sha !== cur.sha && new RegExp(`^refs/merge-requests/${iid}/(merge|train)$`).test(head.ref ?? '')) {
+      if (prev?.pipelineId === head.id && prev.sha === cur.sha && prev.pipelineSha === cur.sha) cur.pipelineSha = cur.sha
+      else {
+        const commit = await get<{ parent_ids?: string[] }>(`projects/${enc(project)}/repository/commits/${head.sha}`)
+        if (!commit.ok && commit.kind !== 'notfound') return fail(commit)
+        if (commit.ok && commit.data.parent_ids?.includes(cur.sha)) cur.pipelineSha = cur.sha
+      }
     }
   }
   const wake: string[] = []
@@ -118,7 +153,10 @@ export async function checkLink(
   const handled = new Set<EventName>()
   /** "once" choices that have had their wake. */
   const spent = new Set<EventName>()
+  /** Waits that fired in this check: an issue's label wait covers only its own label. */
+  const firedArms: Arm[] = []
   const fire = (arm: Arm) => {
+    firedArms.push(arm)
     for (const e of armEvents(arm)) handled.add(e)
   }
   /** A transient failure, as against GitLab refusing the read: worth reading again. */
@@ -149,7 +187,11 @@ export async function checkLink(
   let noteSince = link.noteSince
   let isNotesUnread = link.isNotesUnread ?? false
   const commentArms = arms.filter(a => a.kind === 'comment')
-  if (!prev || prev.notesCount !== cur.notesCount || commentArms.length > 0) {
+  /** An assignee change is told by a system note, which names who made it. */
+  const hasNewAssignees = isIssue && !!prev && !same(prev.assignees, cur.assignees)
+  /** System notes since the last read; null when they were not read. */
+  let systemNotes: Note[] | null = null
+  if (!prev || prev.notesCount !== cur.notesCount || commentArms.length > 0 || hasNewAssignees) {
     // Page back far enough to reach what has not been read: a long gap can hold many notes.
     const marks = [noteSince, ...commentArms.map(x => x.since)].filter((x): x is string => !!x)
     const oldest = marks.reduce((m, x) => (!m || isAfter(m, x) ? x : m), '')
@@ -172,6 +214,8 @@ export async function checkLink(
     if (failed && !prev) isNotesUnread = true
     if (!failed) isNotesUnread = false
     if (!failed && me.ok) {
+      // Every one read, newest first: an assignment is matched by the person it names, not by time.
+      systemNotes = all.filter(n => n.system)
       const people = all.filter(n => !n.system).reverse()
       const ignored = ignoreList(link, 'comment', cfg.defaults)
       const heard = (n: Note) => !isListed(ignored, n.author.username, me.data)
@@ -223,7 +267,8 @@ export async function checkLink(
     if (arm.kind === 'comment') { keep.push(arm); continue }
     // An approval may have arrived in the same interval as the merge or close.
     const isLastLook = arm.kind === 'approved' && prev?.state === 'opened'
-    const isOver = (cur.state === 'closed' && !AFTER_CLOSE.has(arm.kind)) || (cur.state === 'merged' && !AFTER_MERGE.has(arm.kind))
+    const isOver = !isIssue
+      && ((cur.state === 'closed' && !AFTER_CLOSE.has(arm.kind)) || (cur.state === 'merged' && !AFTER_MERGE.has(arm.kind)))
     if (isOver && !isLastLook) { cannot.push(arm); continue }
     const hit = await evalArm($, link, arm, cur, cfg, readApprovals)
     if (isOver && hit.ok && hit.line === null) { cannot.push(arm); continue }
@@ -242,7 +287,7 @@ export async function checkLink(
     } else quiet.push(`${describeArm(arm)} wait disarmed: ${hit.why}`)
   }
   if (cannot.length > 0) {
-    wake.push(`MR is ${cur.state}; these waits can no longer fire and were disarmed: ${cannot.map(describeArm).join(', ')}`)
+    wake.push(`${noun} is ${cur.state}; these waits can no longer fire and were disarmed: ${cannot.map(describeArm).join(', ')}`)
   }
 
   // Then each change, delivered as the link chooses. A pending "once" stands in for the choice.
@@ -258,9 +303,16 @@ export async function checkLink(
    * the next message. One a wait already reported is not repeated, but uses up "once".
    */
   const send = (e: EventName, urgent: string, calm = urgent) => {
+    if (handled.has(e)) {
+      if (choose(e) === 'once') waking.add(e)
+      return
+    }
+    deliverAs(e, urgent, calm)
+  }
+  /** Delivers whatever waits fired: for changes a wait reported only in part. */
+  const deliverAs = (e: EventName, urgent: string, calm = urgent) => {
     const c = choose(e)
     if (c === 'once') waking.add(e)
-    if (handled.has(e)) return
     if (isWake(c)) wake.push(urgent)
     else if (c === 'quiet') quiet.push(calm)
   }
@@ -274,6 +326,7 @@ export async function checkLink(
   }
 
   // Pipelines and conflicts, on the open MR's current head only.
+  if (!isIssue) {
   const headFailed = cur.pipelineStatus === 'failed' && cur.pipelineSha === cur.sha
   // The same pipeline seen running again (a retried job) may fail again: report that too.
   if (fired.pipelineId === cur.pipelineId && cur.pipelineStatus !== 'failed') fired.pipelineId = undefined
@@ -350,6 +403,14 @@ export async function checkLink(
       delete owes.approvals
     }
   } else cur.approvedBy = prev?.approvedBy
+  }
+
+  // Issues: labels, assignees and linked merge requests.
+  let isHolding = { labels: false, assignees: false }
+  if (isIssue) {
+    const out = await issueChanges()
+    if (out) return fail(out)
+  }
 
   const hasReopened = !!prev && prev.state === 'closed' && cur.state === 'opened'
   if (cur.state !== 'opened' || choose('reopened') === 'off') {
@@ -359,7 +420,7 @@ export async function checkLink(
   if (prev && prev.state !== cur.state && (cur.state === 'merged' || cur.state === 'closed')) {
     const failed = cur.state === 'merged'
       ? await sendBy('merged', (mr.data.merge_user ?? mr.data.merged_by)?.username, 'merged')
-      : await sendBy('closed', mr.data.closed_by?.username, 'closed without merging')
+      : await sendBy('closed', mr.data.closed_by?.username, isIssue ? (cur.isMoved ? 'moved to another project (closed here)' : 'closed') : 'closed without merging')
     if (failed) return fail(failed)
   } else if (cur.state === 'opened' && (hasReopened || owes.reopen !== undefined) && choose('reopened') !== 'off') {
     // The MR itself does not say who reopened it; its state history does.
@@ -389,6 +450,13 @@ export async function checkLink(
     }
   }
 
+  // A change whose author could not be read stays new, so the next check tries again.
+  if (prev) {
+    if (isHolding.labels) cur.labels = prev.labels
+    if (isHolding.assignees) cur.assignees = prev.assignees
+  }
+  for (const [what, isOn] of Object.entries(isHolding)) if (isOn) unread.push(what)
+
   // A "once" choice that has had its wake leaves "always" quiet from here on.
   for (const e of waking) spent.add(e)
   // A change a wait reported in this check has had its wake too.
@@ -417,6 +485,129 @@ export async function checkLink(
   }
   if (isDone) quiet.push(`unlinked (${cur.state}); nothing later on it will be reported`)
   return { ok: true, link: isDone ? null : next, wake: [...new Set(wake)], quiet, broken, reportedDeploys }
+
+  /** An issue's label, assignee and linked-MR changes since the last check; a failure to return, or null. */
+  async function issueChanges(): Promise<{ kind: FailKind; detail: string } | null> {
+    /**
+     * Whether to hold a change back and read its author again next check. A change a
+     * wait already reported is never held: holding it would report it twice.
+     */
+    const isRetrying = (k: 'labels' | 'assignees', e: EventName, kind?: FailKind) => {
+      if (handled.has(e)) return false
+      if (kind !== undefined && !isPassing(kind)) return false
+      if ((owes[k] ?? 0) >= RETRIES) return false
+      owes[k] = (owes[k] ?? 0) + 1
+      return true
+    }
+    if (prev) {
+      // Labels: who added or removed each comes from the label history.
+      const added = gained(prev.labels, cur.labels)
+      const removed = gained(cur.labels, prev.labels)
+      if ((added.length || removed.length) && choose('labels') !== 'off') {
+        type LabelEvent = { id: number; action: string; label: { name: string } | null; user: { username: string } | null }
+        const events: LabelEvent[] = []
+        let failed: FailKind | undefined
+        for (let page = 1; page <= NOTE_PAGES; page++) {
+          const got = await get<LabelEvent[]>(`${base}/resource_label_events?per_page=100&page=${page}`)
+          if (!got.ok) { failed = got.kind; break }
+          events.push(...got.data)
+          if (got.data.length < 100) break
+        }
+        events.sort((a, b) => b.id - a.id)
+        const labelWaits = firedArms.filter(a => a.kind === 'label')
+        const isAllTold = labelWaits.some(a => !a.label)
+        const isTold = (name: string) => isAllTold || labelWaits.some(a => a.label!.toLowerCase() === name.toLowerCase())
+        // A change a wait already reported is never held, so it is not reported twice.
+        if (failed !== undefined && labelWaits.length === 0 && isRetrying('labels', 'labels', failed)) isHolding.labels = true
+        else {
+          delete owes.labels
+          const by = (name: string, action: string) =>
+            failed !== undefined ? undefined : events.find(x => x.action === action && x.label?.name === name)?.user?.username
+          const parts: string[] = []
+          let isToldHeard = false
+          for (const [list, action, word] of [[added, 'add', 'added'], [removed, 'remove', 'removed']] as const) {
+            for (const name of list) {
+              const user = by(name, action)
+              const skip = await isIgnored('labels', user)
+              if (!skip.ok) return skip
+              if (skip.data) continue
+              if (isTold(name)) isToldHeard = true
+              else parts.push(`${name} ${word}${user ? ` by ${user}` : ''}`)
+            }
+          }
+          if (parts.length) deliverAs('labels', `labels: ${parts.join('; ')}`)
+          else if (isToldHeard && choose('labels') === 'once') waking.add('labels')
+        }
+      } else delete owes.labels
+
+      // Assignees: the latest system note naming each person says who assigned or unassigned them.
+      if (hasNewAssignees && choose('assignees') !== 'off') {
+        if (systemNotes === null && isRetrying('assignees', 'assignees')) isHolding.assignees = true
+        else {
+          delete owes.assignees
+          const notes = systemNotes ?? []
+          const authorOf = (user: string, isAdded: boolean) => notes.find(n => {
+            const names = n.body.toLowerCase()
+            const at = names.indexOf(isAdded ? 'assigned to' : 'unassigned')
+            const name = user.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            // A username ends where its own characters do: @claude-dev is not @claude-dev-taylor.
+            return at >= 0 && new RegExp(`@${name}(?![\\w.-])`).test(names.slice(at))
+          })?.author.username
+          const parts: string[] = []
+          for (const [list, isAdded] of [[gained(prev.assignees, cur.assignees), true], [gained(cur.assignees, prev.assignees), false]] as const) {
+            for (const who of list) {
+              const by = authorOf(who, isAdded)
+              const skip = await isIgnored('assignees', by)
+              if (!skip.ok) return skip
+              if (!skip.data) parts.push(`${isAdded ? '+' : '-'}${who}${by ? ` by ${by}` : ''}`)
+            }
+          }
+          if (parts.length) send('assignees', `assignees: ${parts.join(', ')}`)
+        }
+      } else delete owes.assignees
+    }
+
+    // Linked merge requests: the list is read each check while they are wanted. A failed
+    // read keeps the last list, so the next good one still shows what is new.
+    const wantsMrs = choose('mr_linked') !== 'off' || keep.some(a => a.kind === 'mr_linked')
+    cur.relatedMrs = wantsMrs ? prev?.relatedMrs : undefined
+    // Since when a merge request is news if there is no list to compare with: the link
+    // time for a first read that failed; none after being off, as then nothing is news.
+    cur.mrsSince = wantsMrs ? (prev ? prev.mrsSince : link.linkedAt) : undefined
+    if (!wantsMrs) return null
+    type RelatedMr = { iid: number; title: string; web_url: string; created_at?: string; references?: { full?: string }; author?: { username: string } }
+    const list: RelatedMr[] = []
+    for (let page = 1; page <= NOTE_PAGES; page++) {
+      const got = await get<RelatedMr[]>(`${base}/related_merge_requests?per_page=100&page=${page}`)
+      if (!got.ok) return null
+      list.push(...got.data)
+      if (got.data.length < 100) break
+    }
+    const before = cur.relatedMrs
+    cur.relatedMrs = list.map(m => m.web_url)
+    if (!prev) return null
+    // With no list to compare with, only merge requests opened since are news.
+    const fresh = before
+      ? list.filter(m => !before.includes(m.web_url))
+      : list.filter(m => m.created_at && cur.mrsSince && isAfter(m.created_at, cur.mrsSince))
+    const nameOf = (m: RelatedMr) => m.references?.full ?? `!${m.iid}`
+    if (fresh.length && keep.some(a => a.kind === 'mr_linked')) {
+      // The wait wakes for all of them, whoever opened them and whatever the delivery says.
+      keep.splice(0, keep.length, ...keep.filter(a => a.kind !== 'mr_linked'))
+      for (const m of fresh) wake.push(`merge request ${nameOf(m)} linked (${quoted(m.title, 120)}) ${m.web_url}`)
+      if (choose('mr_linked') === 'once') waking.add('mr_linked')
+      return null
+    }
+    for (const m of fresh) {
+      const user = m.author?.username
+      const skip = await isIgnored('mr_linked', user)
+      if (!skip.ok) return skip
+      if (skip.data) continue
+      const name = nameOf(m)
+      send('mr_linked', `merge request ${name} linked (${quoted(m.title, 120)}${user ? `, opened by ${user}` : ''}) ${m.web_url}`)
+    }
+    return null
+  }
 }
 
 type Approvals = { approved: boolean; approved_by: { user: { username: string } }[] }
@@ -464,7 +655,28 @@ async function evalArm(
     case 'merged':
       return { ok: true, line: cur.state === 'merged' ? 'merged' : null }
     case 'closed':
-      return { ok: true, line: cur.state === 'closed' ? 'closed without merging' : null }
+      return { ok: true, line: cur.state === 'closed' ? (link.kind === 'issue' ? 'closed' : 'closed without merging') : null }
+    case 'label': {
+      const now = cur.labels ?? []
+      if (arm.label) {
+        const isThere = now.some(l => l.toLowerCase() === arm.label!.toLowerCase())
+        const isWanted = arm.action !== 'removed'
+        return { ok: true, line: isThere === isWanted ? `label ${arm.label} ${isWanted ? 'added' : 'removed'}` : null }
+      }
+      const before = link.snap?.labels
+      if (!before || same(before, now)) return { ok: true, line: null }
+      const change = [...gained(before, now).map(l => `+${l}`), ...gained(now, before).map(l => `-${l}`)].join(', ')
+      return { ok: true, line: `labels: ${change}` }
+    }
+    case 'assignees': {
+      const before = link.snap?.assignees
+      if (!before || same(before, cur.assignees)) return { ok: true, line: null }
+      const change = [...gained(before, cur.assignees).map(a => `+${a}`), ...gained(cur.assignees, before).map(a => `-${a}`)].join(', ')
+      return { ok: true, line: `assignees: ${change}` }
+    }
+    case 'mr_linked':
+      // Read with the delivery, after the waits: see `checkLink`.
+      return { ok: true, line: null }
     case 'reopened':
       return { ok: true, line: link.snap?.state === 'closed' && cur.state === 'opened' ? 'reopened' : null }
     case 'conflict':
