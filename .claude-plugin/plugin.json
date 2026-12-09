@@ -1,7 +1,7 @@
 {
   "name": "gitlab-link",
   "displayName": "GitLab Link",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Hand a GitLab merge request or issue to Claude and get on with something else: the session wakes when a pipeline fails, a reviewer comments, the MR merges or a deploy lands. gitlab.com or self-hosted.",
   "types": "./types/index.d.ts",
   "author": {

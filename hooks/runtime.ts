@@ -8,7 +8,7 @@ import { parseTargets } from './deploy'
 import { choiceFor, eventsOf, ISSUE_ARMS, MR_ARMS, pendingOnce, readDefaults, unlinksWhenDone, type Defaults } from './delivery'
 import { linkDetail, outageLine, wakeText } from './format'
 import { api, needsPerson, selfName, setupHelp, type FailKind } from './glab'
-import { linkKey, matchLinked, parseMr, shortName } from './mr-ref'
+import { linkKey, matchLinked, parseMr, shortName, type MrRef } from './mr-ref'
 import { diagLine, noteDiag, save } from './persist'
 
 // The session's values (declared again, identically, in each file that reads them).
@@ -427,6 +427,22 @@ async function linkAndCheckInner(
   }
 }
 
+/**
+ * The link one reference names: a short one (#45, !12, traderos#45) is looked up among the
+ * session's links first, so it works from any folder; anything else is parsed as usual.
+ */
+async function findLink($: EngineInterface, rt: Runtime, text: string): Promise<{ ref: MrRef; link?: Link } | { error: string }> {
+  const all = Object.values(await read($, links))
+  const found = matchLinked(text, all)
+  if (found && found.length > 1) {
+    return { error: `${text.trim()} matches ${found.map(l => `${l.project}${l.kind === 'issue' ? '#' : '!'}${l.iid}`).join(' and ')}: give the project.` }
+  }
+  if (found?.length === 1) return { ref: found[0]!, link: found[0]! }
+  const ref = await parseMr($, text, rt.glabPath)
+  if ('error' in ref) return ref
+  return { ref, link: (await read($, links))[linkKey(ref)] }
+}
+
 /** Unlinks what the text names: `all` or `*`, or one or more references, split by spaces or commas. */
 async function unlinkInner($: EngineInterface, rt: Runtime, text: string): Promise<string> {
   const all = Object.values(await read($, links))
@@ -440,21 +456,10 @@ async function unlinkInner($: EngineInterface, rt: Runtime, text: string): Promi
   }
   const out: string[] = []
   for (const w of words) {
-    const found = matchLinked(w, all)
-    if (found && found.length > 1) {
-      out.push(`${w} matches ${found.map(l => `${l.project}${l.kind === 'issue' ? '#' : '!'}${l.iid}`).join(' and ')}: give the project.`)
-      continue
-    }
-    if (found?.length === 1) {
-      await dropLink($, found[0]!.key, found[0]!)
-      out.push(`${shortName(found[0]!)} unlinked.`)
-      continue
-    }
-    const ref = await parseMr($, w, rt.glabPath)
-    if ('error' in ref) { out.push(ref.error); continue }
-    const had = (await read($, links))[linkKey(ref)]
-    if (had) await dropLink($, had.key, had)
-    out.push(had ? `${shortName(ref)} unlinked.` : `${shortName(ref)} was not linked.`)
+    const f = await findLink($, rt, w)
+    if ('error' in f) { out.push(f.error); continue }
+    if (f.link) await dropLink($, f.link.key, f.link)
+    out.push(f.link ? `${shortName(f.ref)} unlinked.` : `${shortName(f.ref)} was not linked.`)
   }
   return out.join('\n')
 }
@@ -468,11 +473,11 @@ async function dropLink($: EngineInterface, key: string, had: Link): Promise<voi
 }
 
 async function unarmInner($: EngineInterface, rt: Runtime, mrText: string, armId?: string, condition?: string): Promise<string> {
-  const ref = await parseMr($, mrText, rt.glabPath)
-  if ('error' in ref) return ref.error
-  const key = linkKey(ref)
-  const l = (await read($, links))[key]
+  const f = await findLink($, rt, mrText)
+  if ('error' in f) return f.error
+  const { ref, link: l } = f
   if (!l) return `${shortName(ref)} is not linked.`
+  const key = l.key
   const removed = l.arms.filter(a => (armId ? a.id === armId : condition ? a.kind === condition : true))
   await update($, links, all => {
     const cur = all[key]

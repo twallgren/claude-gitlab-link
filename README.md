@@ -91,7 +91,7 @@ An MR can be named by its URL, as `group/project!123`, or as `!123` for the sess
 | --- | --- |
 | `gitlab_link` | Links an MR or issue and returns its status and how it behaves. On one already linked, changes its delivery, ignored users or unlinking. |
 | `gitlab_wake_on` | Adds a one-time wake for one condition. It leaves your delivery choices alone. If the condition is already met, the tool says so at once. |
-| `gitlab_cancel_wake` | Cancels a one-time wake by id, all of one kind, or all. |
+| `gitlab_cancel_wake` | Cancels a one-time wake by id, all of one kind, or all. Takes the same short references as `gitlab_unlink`. |
 | `gitlab_unlink` | Unlinks an MR or issue, several at once, or `all` (`*`). A short reference such as `#1008` or `traderos#1008` is matched against what is linked, so it works from any folder. Its one-time wakes, and any change found but not yet delivered, go with it. |
 | `gitlab_list_links` | Lists the links, how each behaves, their one-time wakes and any outage. |
 

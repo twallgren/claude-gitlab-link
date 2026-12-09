@@ -112,7 +112,7 @@ export const register: Register = (on, options) => {
     })
     await $.tool.register({
       name: 'gitlab_cancel_wake',
-      description: 'Cancel one-time wakes on a linked MR or issue: one by wake_id, all of one condition, or all.',
+      description: 'Cancel one-time wakes on a linked MR or issue: one by wake_id, all of one condition, or all. A short reference (#45, !12, traderos#45) is matched against what is linked first, whatever repository the session is in.',
       inputSchema: {
         type: 'object',
         properties: { mr: mrProp, issue: issueProp, wake_id: { type: 'string' }, condition: { type: 'string', enum: KINDS } },

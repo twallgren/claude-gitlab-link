@@ -1604,3 +1604,10 @@ test('a short reference matches linked items by number, kind and the end of the 
   expect(matchLinked('raderos#1008', linked)).toEqual([])
   expect(matchLinked('https://h/61c/traderos/-/issues/1008', linked)).toBeNull()
 })
+
+test('cancel_wake finds a linked issue by a short reference from outside its repository', async ($, on) => {
+  await issueAt($, on)
+  await call($, 'gitlab_wake_on', { issue: ISSUE, condition: 'comment' })
+  expect(String((await call($, 'gitlab_cancel_wake', { issue: '#5' })).result)).toBe('Cancelled on app#5: comment')
+  expect(String((await call($, 'gitlab_cancel_wake', { issue: 'app#6' })).result)).toContain('app#6')
+})
