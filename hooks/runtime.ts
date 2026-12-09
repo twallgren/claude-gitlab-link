@@ -8,7 +8,7 @@ import { parseTargets } from './deploy'
 import { choiceFor, eventsOf, ISSUE_ARMS, MR_ARMS, pendingOnce, readDefaults, unlinksWhenDone, type Defaults } from './delivery'
 import { linkDetail, outageLine, wakeText } from './format'
 import { api, needsPerson, selfName, setupHelp, type FailKind } from './glab'
-import { linkKey, parseMr, shortName } from './mr-ref'
+import { linkKey, matchLinked, parseMr, shortName } from './mr-ref'
 import { diagLine, noteDiag, save } from './persist'
 
 // The session's values (declared again, identically, in each file that reads them).
@@ -427,19 +427,44 @@ async function linkAndCheckInner(
   }
 }
 
-async function unlinkInner($: EngineInterface, rt: Runtime, mrText: string): Promise<string> {
-  const ref = await parseMr($, mrText, rt.glabPath)
-  if ('error' in ref) return ref.error
-  const key = linkKey(ref)
-  const had = (await read($, links))[key]
-  await update($, links, all => without(all, key))
-  if (had) {
-    // Changes found before the unlink but not yet delivered are dropped with it.
-    const prefix = `${shortName(had)}: `
-    await update($, pendingWake, l => l.filter(x => !x.startsWith(prefix)))
-    await update($, quiet, l => l.filter(x => !x.startsWith(prefix)))
+/** Unlinks what the text names: `all` or `*`, or one or more references, split by spaces or commas. */
+async function unlinkInner($: EngineInterface, rt: Runtime, text: string): Promise<string> {
+  const all = Object.values(await read($, links))
+  const words = text.split(/[\s,]+/).filter(Boolean)
+  if (!words.length) return 'Name an MR or issue to unlink, or all.'
+  if (words.some(w => w === 'all' || w === '*')) {
+    if (words.length > 1) return 'all unlinks everything: give it alone.'
+    if (!all.length) return 'Nothing is linked.'
+    for (const l of all) await dropLink($, l.key, l)
+    return `Unlinked ${all.map(shortName).join(', ')}.`
   }
-  return had ? `${shortName(ref)} unlinked.` : `${shortName(ref)} was not linked.`
+  const out: string[] = []
+  for (const w of words) {
+    const found = matchLinked(w, all)
+    if (found && found.length > 1) {
+      out.push(`${w} matches ${found.map(l => `${l.project}${l.kind === 'issue' ? '#' : '!'}${l.iid}`).join(' and ')}: give the project.`)
+      continue
+    }
+    if (found?.length === 1) {
+      await dropLink($, found[0]!.key, found[0]!)
+      out.push(`${shortName(found[0]!)} unlinked.`)
+      continue
+    }
+    const ref = await parseMr($, w, rt.glabPath)
+    if ('error' in ref) { out.push(ref.error); continue }
+    const had = (await read($, links))[linkKey(ref)]
+    if (had) await dropLink($, had.key, had)
+    out.push(had ? `${shortName(ref)} unlinked.` : `${shortName(ref)} was not linked.`)
+  }
+  return out.join('\n')
+}
+
+async function dropLink($: EngineInterface, key: string, had: Link): Promise<void> {
+  await update($, links, all => without(all, key))
+  // Changes found before the unlink but not yet delivered are dropped with it.
+  const prefix = `${shortName(had)}: `
+  await update($, pendingWake, l => l.filter(x => !x.startsWith(prefix)))
+  await update($, quiet, l => l.filter(x => !x.startsWith(prefix)))
 }
 
 async function unarmInner($: EngineInterface, rt: Runtime, mrText: string, armId?: string, condition?: string): Promise<string> {

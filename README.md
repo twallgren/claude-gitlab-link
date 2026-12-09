@@ -83,7 +83,7 @@ claude plugin uninstall gitlab-link@claude-gitlab-link
 
 ## Use
 
-The model gets these tools; people get `/gitlab-link [MR or issue]`, `/gitlab-unlink <MR or issue>` and [`/gitlab-link-settings`](#settings).
+The model gets these tools; people get `/gitlab-link [MR or issue]`, `/gitlab-unlink <MR or issue, several, or all>` and [`/gitlab-link-settings`](#settings).
 
 An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. An issue is named the same way with `#`: its URL (`/-/issues/45` or `/-/work_items/45`), `group/project#45` or `#45`; the tools take it as `issue` in place of `mr`. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
 
@@ -92,7 +92,7 @@ An MR can be named by its URL, as `group/project!123`, or as `!123` for the sess
 | `gitlab_link` | Links an MR or issue and returns its status and how it behaves. On one already linked, changes its delivery, ignored users or unlinking. |
 | `gitlab_wake_on` | Adds a one-time wake for one condition. It leaves your delivery choices alone. If the condition is already met, the tool says so at once. |
 | `gitlab_cancel_wake` | Cancels a one-time wake by id, all of one kind, or all. |
-| `gitlab_unlink` | Unlinks an MR or issue. Its one-time wakes, and any change found but not yet delivered, go with it. |
+| `gitlab_unlink` | Unlinks an MR or issue, several at once, or `all` (`*`). A short reference such as `#1008` or `traderos#1008` is matched against what is linked, so it works from any folder. Its one-time wakes, and any change found but not yet delivered, go with it. |
 | `gitlab_list_links` | Lists the links, how each behaves, their one-time wakes and any outage. |
 
 To change something for one MR or issue, ask Claude: *"don't wake me for comments on this one"*, *"wake me just once more for a comment"*, *"keep it linked after it merges"*. Claude calls `gitlab_link` again on the linked one, which changes only what you asked for; there is no need to unlink first, and its one-time wakes and what it has already reported are kept. Setting an event back to `default` returns it to your settings.

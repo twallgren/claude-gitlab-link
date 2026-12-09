@@ -26,7 +26,7 @@ function targetOf(i: { mr?: string; issue?: string }): string | { error: string 
   const issue = i.issue?.trim()
   if (mr && issue) return { error: 'Give mr or issue, not both.' }
   if (issue && (issue.includes('!') || issue.includes('/merge_requests/'))) return { error: `${issue} is a merge request: pass it as mr.` }
-  if (issue) return /^\d+$/.test(issue) ? `#${issue}` : issue
+  if (issue) return issue.split(/[\s,]+/).map(w => (/^\d+$/.test(w) ? `#${w}` : w)).join(' ')
   if (mr) return mr
   return { error: 'Give mr (a merge request) or issue.' }
 }
@@ -120,8 +120,14 @@ export const register: Register = (on, options) => {
     })
     await $.tool.register({
       name: 'gitlab_unlink',
-      description: 'Unlink an MR or issue from this session; its one-time wakes go with it.',
-      inputSchema: { type: 'object', properties: { mr: mrProp, issue: issueProp } },
+      description: 'Unlink MRs or issues from this session; their one-time wakes go with them. A short reference (#45, !12, traderos#45) is matched against what is linked first, whatever repository the session is in. mr "all" (or "*") unlinks everything.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          mr: { type: 'string', description: 'A merge request (URL, group/project!123, project!123, !123), several split by spaces, or "all".' },
+          issue: { type: 'string', description: 'An issue (URL, group/project#45, project#45, #45 or 45), or several split by spaces.' },
+        },
+      },
     })
     await $.tool.register({
       name: 'gitlab_list_links',
@@ -135,8 +141,8 @@ export const register: Register = (on, options) => {
     })
     await $.command.register({
       name: 'gitlab-unlink',
-      description: 'Unlink a GitLab MR or issue from this session',
-      argumentHint: '<MR or issue url | group/project!123 | group/project#45 | !123 | #45>',
+      description: 'Unlink GitLab MRs or issues from this session, or all of them',
+      argumentHint: '<all | MR or issue url | project!123 | project#45 | !123 | #45 ...>',
     })
     await $.command.register({
       name: 'gitlab-link-settings',

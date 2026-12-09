@@ -14,6 +14,22 @@ export const shortName = (r: { project: string; iid: number; kind?: 'issue' }) =
   `${r.project.split('/').pop()}${mark(r)}${r.iid}`
 
 /**
+ * The linked MRs or issues a short reference names, matched against what is linked rather
+ * than the session's repository: `#1008`, `!12` or `12` by number, `traderos#1008` or
+ * `61c/traderos#1008` by the end of the project path. Null when the text is not such a
+ * reference (a URL), so the caller parses it the usual way.
+ */
+export function matchLinked<L extends MrRef>(text: string, linked: L[]): L[] | null {
+  const m = text.trim().match(/^(?:([\w.-]+(?:\/[\w.-]+)*)(?=[!#]))?([!#]?)(\d+)$/)
+  if (!m) return null
+  const [, project, sigil, iid] = m
+  return linked.filter(l =>
+    l.iid === Number(iid)
+    && (!sigil || (sigil === '#') === (l.kind === 'issue'))
+    && (!project || l.project === project || l.project.endsWith(`/${project}`)))
+}
+
+/**
  * Accepts an MR or issue URL, `group/project!123` or `group/project#45`, or `!123`,
  * `123` or `#45` for the project of the session's own repository.
  */

@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { matchLinked } from '../hooks/mr-ref'
+
 const URL = 'https://gl.example.com:8443/grp/app/-/merge_requests/7'
 const TOOL = 'mcp__gitlab-link__'
 
@@ -1569,4 +1571,36 @@ test('unlinking drops changes found for it that were not yet delivered', async (
   await t.clock.advance(300_000)
   expect(t.w.wakes.length).toBe(0)
   expect(await t.quietText()).not.toContain('app!7')
+})
+
+test('unlink takes a short reference matched against what is linked, several at once, or all', async ($, on) => {
+  const t = await issueAt($, on)
+  await call($, 'gitlab_link', { mr: URL })
+  await call($, 'gitlab_link', { mr: URL8 })
+  // The session is in no repository, so #5 can only be found among the links.
+  expect(String((await call($, 'gitlab_unlink', { issue: '5' })).result)).toBe('app#5 unlinked.')
+  expect(String((await call($, 'gitlab_unlink', { mr: 'grp/app!8' })).result)).toBe('app!8 unlinked.')
+  expect(String((await call($, 'gitlab_unlink', { mr: 'all' })).result)).toBe('Unlinked app!7.')
+  expect(String((await call($, 'gitlab_unlink', { mr: '*' })).result)).toBe('Nothing is linked.')
+  expect(String((await call($, 'gitlab_link', { issue: ISSUE })).result)).toContain('app#5')
+  await call($, 'gitlab_link', { mr: URL })
+  const both = String((await call($, 'gitlab_unlink', { mr: 'app!7 #5' })).result)
+  expect(both).toBe('app!7 unlinked.\napp#5 unlinked.')
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('No MRs or issues are linked')
+  void t
+})
+
+test('a short reference matches linked items by number, kind and the end of the project path', () => {
+  const linked = [
+    { host: 'h', project: '61c/traderos', iid: 1008, kind: 'issue' as const },
+    { host: 'h', project: 'other/traderos-docs', iid: 1008, kind: 'issue' as const },
+    { host: 'h', project: '61c/traderos', iid: 1008 },
+  ]
+  expect(matchLinked('#1008', linked)?.length).toBe(2)
+  expect(matchLinked('traderos#1008', linked)).toEqual([linked[0]])
+  expect(matchLinked('61c/traderos#1008', linked)).toEqual([linked[0]])
+  expect(matchLinked('!1008', linked)).toEqual([linked[2]])
+  expect(matchLinked('1008', linked)?.length).toBe(3)
+  expect(matchLinked('raderos#1008', linked)).toEqual([])
+  expect(matchLinked('https://h/61c/traderos/-/issues/1008', linked)).toBeNull()
 })
