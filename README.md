@@ -233,6 +233,22 @@ Run `/gitlab-link-settings` to list them with their current values, and `/gitlab
 | `issueUnlinkWhenClosed` | `true` | Unlink a closed issue once no one-time wake remains. |
 | `deployTargets` | `{}` | Named deploy targets per project, as JSON (see above). |
 | `glabPath` | `glab` | The glab executable. Left as `glab`, `/opt/homebrew/bin` and `/usr/local/bin` are tried too. |
+| `logLevel` | `info` | How much the [activity log](#activity-log) records: `off`, `error`, `info` or `debug`. |
+| `logMaxKB` | `1024` | Size at which a session's log rolls over (up to 4000). |
+| `logKeepDays` | `14` | Delete a session's log after this many days with no writes. `0` keeps them. |
+| `logFolder` | *(empty)* | Where logs go. Empty means `~/.claude/plugins/data/gitlab-link/logs`. |
+
+### Activity log
+
+Each session writes what the mod did to its own [JSON Lines](https://jsonlines.org) file, named after the session's id. When something doesn't behave as you expect, ask Claude to read it: *"check the gitlab-link log for why #1008 didn't wake me"*. `gitlab_list_links` and `/gitlab-link` end with the file's path.
+
+Each line has a time (`t`), a `level`, the MR or issue it concerns (`link`) where there is one, and a message (`msg`), with any details beside them. What each level records:
+
+- **error:** failed checks, outages and a wake the engine wouldn't take.
+- **info** (the default): also every tool call and command with its input and answer, every change found and what was done with it (`wake queued`, `quiet`, or `not delivered` with the reason: the event is off, or who made it is ignored), wakes sent, and unlinks.
+- **debug:** also every GitLab request with its result and time, each check that found nothing, and wakes held while a turn runs.
+
+When a log passes `logMaxKB` it is copied to `<session>.1.jsonl` (replacing the older one) and a new file starts, so a session keeps at most twice that. Logs with no writes for `logKeepDays` are deleted when a session starts, on Claude Code versions that let a mod delete files (2.1.335 does; on older ones they stay). The log holds what the mod saw, including comment text and usernames from GitLab, so treat it like the session's transcript.
 
 ## Troubleshooting
 
@@ -240,12 +256,12 @@ If glab is missing or not logged in, linking and adding a one-time wake are refu
 
 - **glab not found.** The desktop app often starts without your shell's `PATH`. Install glab (`brew install glab` on macOS), or set `glabPath` to its full path (`which glab`).
 - **Not logged in, or login rejected.** Run `glab auth login --hostname <host>`, then `glab auth status`. For a host with a port, keep the port: `glab auth login --hostname gitlab.example.com:8443`.
-- **A link never updates.** Ask for `gitlab_list_links` or run `/gitlab-link`. Its last line shows how many times the mod has loaded in this session, when it last ran a check, and its last error. An outage is listed with its cause, and the band above the prompt shows it too.
+- **A link never updates.** Ask for `gitlab_list_links` or run `/gitlab-link`. Its last line shows how many times the mod has loaded in this session, when it last ran a check, and its last error, and its last line gives the [activity log](#activity-log)'s path: ask Claude to read it. An outage is listed with its cause, and the band above the prompt shows it too.
 - **The MR can't be found.** glab's user needs access to the project. An MR that returns 404 is unlinked.
 
 ## Privacy and cost
 
-- The mod talks only to your GitLab hosts, through glab, with glab's own login. It holds no token and sends nothing anywhere else.
+- The mod talks only to your GitLab hosts, through glab, with glab's own login. It holds no token and sends nothing anywhere else. The [activity log](#activity-log) stays on your machine.
 - Checking costs no model tokens. Each wake is one model turn, billed like any other, so a busy MR with the default settings can add up. Set noisy events to quiet.
 - Each linked open MR costs an extra request per check to read its approvals, unless approvals are off.
 - Comments wake the session by default, and their text goes into its context, in a wake or quietly on the next turn. It is kept to one line and marked as the commenter's words, not an instruction from you. Anyone who can comment on a linked MR can therefore wake your session and put text in its context. On a public project, consider setting comments to quiet or off.
@@ -265,7 +281,7 @@ claude plugin validate .         # check the manifest and hooks module
 claude plugin test .             # run tests/ (GitLab is faked; no network)
 ```
 
-The hooks module is `hooks/register.tsx`, which wires the events. The checking loop is in `hooks/runtime.ts`, one MR's or issue's check in `hooks/check.ts`, the delivery rules in `hooks/delivery.ts`, `/gitlab-link-settings` in `hooks/settings.ts`, and the GitLab calls in `hooks/glab.ts`.
+The hooks module is `hooks/register.tsx`, which wires the events. The checking loop is in `hooks/runtime.ts`, one MR's or issue's check in `hooks/check.ts`, the delivery rules in `hooks/delivery.ts`, `/gitlab-link-settings` in `hooks/settings.ts`, the activity log in `hooks/log.ts`, and the GitLab calls in `hooks/glab.ts`.
 
 ## Issues and contributing
 

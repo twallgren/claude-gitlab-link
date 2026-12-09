@@ -1,6 +1,8 @@
 // GitLab REST calls through glab, so the mod reuses glab's login and holds no token.
 import type { EngineInterface } from 'claude-code'
 
+import { log } from './log'
+
 export type FailKind = 'auth' | 'forbidden' | 'notfound' | 'network' | 'server' | 'missing' | 'other'
 
 export type ApiResult<T> =
@@ -75,6 +77,18 @@ export const enc = (project: string) => encodeURIComponent(project)
  * a port (glab's --hostname does not).
  */
 export async function api<T>(
+  $: EngineInterface,
+  host: string,
+  path: string,
+  glabPath: string,
+): Promise<ApiResult<T>> {
+  const start = Date.now()
+  const r = await apiOnce<T>($, host, path, glabPath)
+  log.debug(`GET ${host}/${path}: ${r.ok ? 'ok' : `${r.kind}: ${r.detail}`}`, { ms: Date.now() - start })
+  return r
+}
+
+async function apiOnce<T>(
   $: EngineInterface,
   host: string,
   path: string,

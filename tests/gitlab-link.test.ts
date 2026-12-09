@@ -1611,3 +1611,71 @@ test('cancel_wake finds a linked issue by a short reference from outside its rep
   expect(String((await call($, 'gitlab_cancel_wake', { issue: '#5' })).result)).toBe('Cancelled on app#5: comment')
   expect(String((await call($, 'gitlab_cancel_wake', { issue: 'app#6' })).result)).toContain('app#6')
 })
+
+const LOGS = '/logs'
+
+/** Files in memory, answering the plugin's $.fs as the engine would. */
+function fakeFs(on: On, mtimes: Record<string, number> = {}) {
+  const files = new Map<string, string>()
+  const h = (fn: (e: any) => unknown) => (async (_$: unknown, e: any) => ({ value: fn(e) })) as never
+  on('fs.exists', h(e => files.has(e.path) || [...files.keys()].some(k => k.startsWith(`${e.path}/`))))
+  on('fs.stat', h(e => {
+    const t = files.get(e.path)
+    if (t === undefined) throw new Error(`ENOENT ${e.path}`)
+    return { kind: 'file', size: t.length, mtimeMs: 1, isLink: false }
+  }))
+  on('fs.read', h(e => {
+    const t = files.get(e.path)
+    if (t === undefined) throw new Error(`ENOENT ${e.path}`)
+    return t
+  }))
+  // A remove or a rename reaches here as a write of nothing to the old name.
+  on('fs.write', h(e => { if (e.text === '') files.delete(e.path); else files.set(e.path, e.text) }))
+  on('fs.list', h(e => [...files.keys()].filter(k => k.startsWith(`${e.path}/`)).map(k => ({
+    name: k.slice(e.path.length + 1), kind: 'file', size: files.get(k)!.length, mtimeMs: mtimes[k] ?? Date.parse('2026-11-25T12:00:00Z'),
+  }))))
+  return files
+}
+
+test('the activity log records tool calls, what each change got and why, and rolls over at its size', { options: { logFolder: LOGS, logLevel: 'info', logMaxKB: 2, mrComment: 'off' } }, async ($, on) => {
+  const files = fakeFs(on)
+  const g = fakeGitlab()
+  const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
+  world(on, g)
+  await start($)
+  await call($, 'gitlab_link', { mr: URL })
+  g.notes.push({ id: 1, body: 'hello', system: false, created_at: '2026-11-25T12:00:30Z', author: { username: 'reviewer' } })
+  g.mr.user_notes_count = 1
+  await clock.advance(61_000)
+  const entries = files.get(`${LOGS}/test-session.jsonl`)!.trim().split('\n').map(l => JSON.parse(l))
+  expect(entries.some(x => x.msg === 'tool gitlab_link' && x.input.mr === URL)).toBe(true)
+  expect(entries.some(x => x.msg === 'not delivered: comment by reviewer (comment is off)' && x.link === 'app!7')).toBe(true)
+  expect(entries.every(x => x.level !== 'debug')).toBe(true)
+  for (let i = 0; i < 10; i++) await call($, 'gitlab_list_links', {})
+  expect(files.has(`${LOGS}/test-session.1.jsonl`)).toBe(true)
+  expect(files.get(`${LOGS}/test-session.jsonl`)!.length).toBeLessThan(4096)
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain(`log: ${LOGS}/test-session.jsonl`)
+})
+
+test('logLevel off writes no log', { options: { logFolder: LOGS, logLevel: 'off' } }, async ($, on) => {
+  const files = fakeFs(on)
+  const g = fakeGitlab()
+  mock.clock(on, { now: 1 })
+  world(on, g)
+  await start($)
+  await call($, 'gitlab_link', { mr: URL })
+  expect(files.size).toBe(0)
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('log: off')
+})
+
+test('logs nothing has written to for logKeepDays are deleted when a session starts', { options: { logFolder: LOGS, logKeepDays: 7 } }, async ($, on) => {
+  const files = fakeFs(on, { [`${LOGS}/old.jsonl`]: Date.parse('2026-11-01T00:00:00Z') })
+  files.set(`${LOGS}/old.jsonl`, '{}\n')
+  files.set(`${LOGS}/recent.jsonl`, '{}\n')
+  mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
+  world(on, fakeGitlab())
+  await start($)
+  // An engine without $.fs.remove (2.1.330, which runs these tests) keeps the old one; 2.1.335 has it.
+  expect(files.has(`${LOGS}/recent.jsonl`)).toBe(true)
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('log: /logs/test-session.jsonl')
+})

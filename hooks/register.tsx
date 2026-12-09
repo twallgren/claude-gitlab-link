@@ -1,14 +1,15 @@
 // gitlab-link: link GitLab MRs and issues to a session. Each kind of change wakes it, rides
 // along on its next turn or is dropped, as the settings or the link say.
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import type { ArmKind, DeliveryChoice, EventName } from '../types'
 import { ALL_EVENTS, CHOICES, checkIgnored, ISSUE_ARMS, MR_ARMS, PERSON_EVENTS } from './delivery'
 import { linkStatus, outageLine, quietText, wakeRow } from './format'
+import { flushLog, log, startLog } from './log'
 import { restore, save } from './persist'
 import { settingsText } from './settings'
-import { deliver, linkAndCheck, listText, makeRuntime, tick, unarm, unlink, type LinkChanges } from './runtime'
+import { deliver, linkAndCheck, listText, makeRuntime, tick, unarm, unlink, type LinkChanges, type Runtime } from './runtime'
 
 const P = 'gitlab-link'
 const links = atom({ plugin: 'gitlab-link', key: 'links' } as const, {}, { shape: 'links-1' })
@@ -17,6 +18,21 @@ const quiet = atom({ plugin: 'gitlab-link', key: 'quiet' } as const, [], { shape
 const TICK_MS = 15_000
 const KINDS: ArmKind[] = [...new Set([...MR_ARMS, ...ISSUE_ARMS])]
 const tool = <N extends string>(name: N) => ({ tool: `mcp__gitlab-link__${name}` as const })
+const clipped = (x: unknown) => String(x ?? '').slice(0, 2000)
+
+/** Writes a tool's or command's question to the log. */
+function logAsked(name: string, e: unknown) {
+  const { tool: _t, tool_use_id: _id, ...input } = e as Record<string, unknown>
+  log.info(name.startsWith('/') ? `${name} ${String(input.args ?? '')}`.trim() : `tool ${name}`, name.startsWith('/') ? undefined : { input })
+}
+
+/** Writes the answer to the log, then the log to its file, and hands the answer back. */
+async function answered<R extends { result: string } | { deny: string } | { text: string }>($: EngineInterface, name: string, r: R): Promise<R> {
+  if ('deny' in r) log.info(`${name} refused: ${clipped(r.deny)}`)
+  else log.info(`${name} answered`, { answer: clipped('result' in r ? r.result : r.text) })
+  await flushLog($)
+  return r
+}
 const mrProp = { type: 'string', description: 'A merge request: its URL, group/project!123, or !123 for this repository.' }
 const issueProp = { type: 'string', description: 'An issue, instead of mr: its URL (/-/issues/45 or /-/work_items/45), group/project#45, or #45 or 45 for this repository.' }
 
@@ -54,6 +70,54 @@ function readChanges(i: {
   const u = given === 'true' ? true : given === 'false' ? false : given
   if (u !== undefined && u !== true && u !== false && u !== 'default') return { error: 'unlink_when_done must be true, false or default.' }
   return { delivery: i.delivery as LinkChanges['delivery'], ignored: i.ignored_users as LinkChanges['ignored'], unlinkWhenDone: u }
+}
+
+// The tools' work, apart from their hooks so each call can be logged.
+async function gitlab_link($: EngineInterface, rt: Runtime, e: unknown): Promise<{ result: string } | { deny: string }> {
+  const i = e as unknown as {
+    mr?: string; issue?: string; delivery?: Record<string, string>; ignored_users?: Record<string, unknown>
+    unlink_when_done?: boolean | 'default'
+  }
+  const changes = readChanges(i)
+  if ('error' in changes) return { deny: changes.error }
+  const target = targetOf(i)
+  if (typeof target !== 'string') return { deny: target.error }
+  const r = await linkAndCheck($, rt, target, changes)
+  return 'error' in r ? { deny: r.error } : { result: r.text }
+}
+
+async function gitlab_wake_on($: EngineInterface, rt: Runtime, e: unknown): Promise<{ result: string } | { deny: string }> {
+  const i = e as unknown as {
+    mr?: string; issue?: string; condition: ArmKind; status?: 'any' | 'failed' | 'success'; job_id?: number
+    from?: string; since?: string; target?: string; job?: string; label?: string; action?: 'added' | 'removed'
+  }
+  if (!KINDS.includes(i.condition)) return { deny: `Unknown condition ${i.condition}.` }
+  if (i.status !== undefined && !['any', 'failed', 'success'].includes(i.status)) return { deny: 'status must be any, failed or success.' }
+  if (i.condition === 'job' && !i.job_id) return { deny: 'job needs job_id.' }
+  if (i.condition === 'deployed' && !i.target) return { deny: 'deployed needs target.' }
+  if (i.since && Number.isNaN(Date.parse(i.since))) return { deny: `since is not a time: "${i.since}". Use ISO 8601.` }
+  if (i.action !== undefined && i.action !== 'added' && i.action !== 'removed') return { deny: 'action must be added or removed.' }
+  const where = targetOf(i)
+  if (typeof where !== 'string') return { deny: where.error }
+  const r = await linkAndCheck($, rt, where, {}, {
+    kind: i.condition, status: i.status, jobId: i.job_id, from: i.from,
+    since: i.since, target: i.target, job: i.job,
+    ...(i.condition === 'label' ? { label: i.label?.trim() || undefined, action: i.label ? i.action ?? 'added' : undefined } : {}),
+  })
+  return 'error' in r ? { deny: r.error } : { result: r.text }
+}
+
+async function gitlab_cancel_wake($: EngineInterface, rt: Runtime, e: unknown): Promise<{ result: string } | { deny: string }> {
+  const i = e as unknown as { mr?: string; issue?: string; wake_id?: string; condition?: string }
+  const target = targetOf(i)
+  if (typeof target !== 'string') return { deny: target.error }
+  return { result: await unarm($, rt, target, i.wake_id, i.condition) }
+}
+
+async function gitlab_unlink($: EngineInterface, rt: Runtime, e: unknown): Promise<{ result: string } | { deny: string }> {
+  const target = targetOf(e as unknown as { mr?: string; issue?: string })
+  if (typeof target !== 'string') return { deny: target.error }
+  return { result: await unlink($, rt, target) }
 }
 
 export const register: Register = (on, options) => {
@@ -150,75 +214,61 @@ export const register: Register = (on, options) => {
       argumentHint: '[name=value ...]',
     })
     rt.sessionKey = (await $.session.info()).transcriptPath
+    await startLog($, options, rt.sessionKey)
+    log.info(`loaded: version ${(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).then(t => JSON.parse(t).version as string).catch(() => '?'))}`, { options })
     await restore($, rt.sessionKey)
     $.clock.every(TICK_MS, () => tick($, rt))
     return next(e)
   })
 
   on('tool.run', tool('gitlab_link'), async ($, e) => {
-    const i = e as unknown as {
-      mr?: string; issue?: string; delivery?: Record<string, string>; ignored_users?: Record<string, unknown>
-      unlink_when_done?: boolean | 'default'
-    }
-    const changes = readChanges(i)
-    if ('error' in changes) return { deny: changes.error }
-    const target = targetOf(i)
-    if (typeof target !== 'string') return { deny: target.error }
-    const r = await linkAndCheck($, rt, target, changes)
-    return 'error' in r ? { deny: r.error } : { result: r.text }
+    logAsked('gitlab_link', e)
+    return answered($, 'gitlab_link', await gitlab_link($, rt, e))
   })
 
   on('tool.run', tool('gitlab_wake_on'), async ($, e) => {
-    const i = e as unknown as {
-      mr?: string; issue?: string; condition: ArmKind; status?: 'any' | 'failed' | 'success'; job_id?: number
-      from?: string; since?: string; target?: string; job?: string; label?: string; action?: 'added' | 'removed'
-    }
-    if (!KINDS.includes(i.condition)) return { deny: `Unknown condition ${i.condition}.` }
-    if (i.status !== undefined && !['any', 'failed', 'success'].includes(i.status)) return { deny: 'status must be any, failed or success.' }
-    if (i.condition === 'job' && !i.job_id) return { deny: 'job needs job_id.' }
-    if (i.condition === 'deployed' && !i.target) return { deny: 'deployed needs target.' }
-    if (i.since && Number.isNaN(Date.parse(i.since))) return { deny: `since is not a time: "${i.since}". Use ISO 8601.` }
-    if (i.action !== undefined && i.action !== 'added' && i.action !== 'removed') return { deny: 'action must be added or removed.' }
-    const where = targetOf(i)
-    if (typeof where !== 'string') return { deny: where.error }
-    const r = await linkAndCheck($, rt, where, {}, {
-      kind: i.condition, status: i.status, jobId: i.job_id, from: i.from,
-      since: i.since, target: i.target, job: i.job,
-      ...(i.condition === 'label' ? { label: i.label?.trim() || undefined, action: i.label ? i.action ?? 'added' : undefined } : {}),
-    })
-    return 'error' in r ? { deny: r.error } : { result: r.text }
+    logAsked('gitlab_wake_on', e)
+    return answered($, 'gitlab_wake_on', await gitlab_wake_on($, rt, e))
   })
 
   on('tool.run', tool('gitlab_cancel_wake'), async ($, e) => {
-    const i = e as unknown as { mr?: string; issue?: string; wake_id?: string; condition?: string }
-    const target = targetOf(i)
-    if (typeof target !== 'string') return { deny: target.error }
-    return { result: await unarm($, rt, target, i.wake_id, i.condition) }
+    logAsked('gitlab_cancel_wake', e)
+    return answered($, 'gitlab_cancel_wake', await gitlab_cancel_wake($, rt, e))
   })
 
   on('tool.run', tool('gitlab_unlink'), async ($, e) => {
-    const target = targetOf(e as unknown as { mr?: string; issue?: string })
-    if (typeof target !== 'string') return { deny: target.error }
-    return { result: await unlink($, rt, target) }
+    logAsked('gitlab_unlink', e)
+    return answered($, 'gitlab_unlink', await gitlab_unlink($, rt, e))
   })
 
-  on('tool.run', tool('gitlab_list_links'), async $ => ({ result: await listText($, rt) }))
+  on('tool.run', tool('gitlab_list_links'), async ($, e) => {
+    logAsked('gitlab_list_links', e)
+    return answered($, 'gitlab_list_links', { result: await listText($, rt) })
+  })
 
   on('command.run', { command: 'gitlab-link' }, async ($, e) => {
-    if (!e.args.trim()) return { text: await listText($, rt) }
+    logAsked('/gitlab-link', e)
+    if (!e.args.trim()) return answered($, '/gitlab-link', { text: await listText($, rt) })
     const r = await linkAndCheck($, rt, e.args, {}, undefined, true)
-    return { text: 'error' in r ? r.error : r.text }
+    return answered($, '/gitlab-link', { text: 'error' in r ? r.error : r.text })
   })
 
-  on('command.run', { command: 'gitlab-link-settings' }, async ($, e) => ({ text: await settingsText($, P, e.args) }))
+  on('command.run', { command: 'gitlab-link-settings' }, async ($, e) => {
+    logAsked('/gitlab-link-settings', e)
+    return answered($, '/gitlab-link-settings', { text: await settingsText($, P, e.args) })
+  })
 
-  on('command.run', { command: 'gitlab-unlink' }, async ($, e) => ({ text: await unlink($, rt, e.args) }))
+  on('command.run', { command: 'gitlab-unlink' }, async ($, e) => {
+    logAsked('/gitlab-unlink', e)
+    return answered($, '/gitlab-unlink', { text: await unlink($, rt, e.args) })
+  })
 
   // Hold wakes while the main loop runs a turn, so they arrive as one.
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
       rt.isBusy = true
       rt.mainTurn = e.turnId
+      log.debug('turn started')
     }
     return next(e)
   })
@@ -228,7 +278,9 @@ export const register: Register = (on, options) => {
     if (e.turnId === rt.mainTurn) {
       rt.isBusy = false
       rt.mainTurn = null
+      log.debug('turn complete')
       await deliver($, rt)
+      await flushLog($)
     }
     return done
   })
@@ -243,6 +295,7 @@ export const register: Register = (on, options) => {
       return []
     })
     await save($, rt.sessionKey)
+    log.info(`quiet changes added to the next message: ${lines.length}`)
     return next({ ...e, context: [...(e.context ?? []), quietText(lines)] })
   })
 

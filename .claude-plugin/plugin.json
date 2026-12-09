@@ -1,7 +1,7 @@
 {
   "name": "gitlab-link",
   "displayName": "GitLab Link",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Hand a GitLab merge request or issue to Claude and get on with something else: the session wakes when a pipeline fails, a reviewer comments, the MR merges or a deploy lands. gitlab.com or self-hosted.",
   "types": "./types/index.d.ts",
   "author": {
@@ -48,7 +48,7 @@
     "mrComment": {
       "type": "string",
       "title": "MR: new comment",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -59,7 +59,7 @@
     "mrApproved": {
       "type": "string",
       "title": "MR: approved",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -70,7 +70,7 @@
     "mrMerged": {
       "type": "string",
       "title": "MR: merged",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -81,7 +81,7 @@
     "mrClosed": {
       "type": "string",
       "title": "MR: closed without merging",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -92,7 +92,7 @@
     "mrReopened": {
       "type": "string",
       "title": "MR: reopened",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -103,7 +103,7 @@
     "mrConflict": {
       "type": "string",
       "title": "MR: merge conflict",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -114,7 +114,7 @@
     "mrPipelineFailed": {
       "type": "string",
       "title": "MR: pipeline failed",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -125,7 +125,7 @@
     "mrPipelineSucceeded": {
       "type": "string",
       "title": "MR: pipeline succeeded",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked MR unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "quiet",
       "options": [
         "always",
@@ -142,7 +142,7 @@
     "issueComment": {
       "type": "string",
       "title": "Issue: new comment",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -153,7 +153,7 @@
     "issueClosed": {
       "type": "string",
       "title": "Issue: closed",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -164,7 +164,7 @@
     "issueReopened": {
       "type": "string",
       "title": "Issue: reopened",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "always",
       "options": [
         "always",
@@ -175,7 +175,7 @@
     "issueLabels": {
       "type": "string",
       "title": "Issue: label changes",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "quiet",
       "options": [
         "always",
@@ -186,7 +186,7 @@
     "issueAssignees": {
       "type": "string",
       "title": "Issue: assignee changes",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "quiet",
       "options": [
         "always",
@@ -197,7 +197,7 @@
     "issueMrLinked": {
       "type": "string",
       "title": "Issue: merge request linked",
-      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wait wakes you whatever this says.",
+      "description": "always (wake), quiet (add to your next message) or off. Used for every linked issue unless you change it for a specific one. A one-time wake still wakes you, whatever this says.",
       "default": "quiet",
       "options": [
         "always",
@@ -228,6 +228,36 @@
       "title": "glab executable",
       "description": "Path to glab. Left as glab, the usual install folders are tried too.",
       "default": "glab"
+    },
+    "logLevel": {
+      "type": "string",
+      "title": "Log: level",
+      "description": "How much the activity log records. error: failures only. info: every tool call, change found and what was done with it (woken, quiet, ignored or off, and why), wakes sent and unlinks. debug: also every GitLab request and every check that found nothing. off: no log.",
+      "default": "info",
+      "options": [
+        "off",
+        "error",
+        "info",
+        "debug"
+      ]
+    },
+    "logMaxKB": {
+      "type": "number",
+      "title": "Log: size before it rolls over (KB)",
+      "description": "When a session's log passes this size it is renamed <session>.1.jsonl (replacing the older one) and a new one starts, so a session keeps at most twice this. Up to 4000.",
+      "default": 1024
+    },
+    "logKeepDays": {
+      "type": "number",
+      "title": "Log: days to keep",
+      "description": "A session's log is deleted once nothing has written to it for this many days. 0 keeps them all.",
+      "default": 14
+    },
+    "logFolder": {
+      "type": "string",
+      "title": "Log: folder",
+      "description": "Where the logs go, one file per session. Empty: ~/.claude/plugins/data/gitlab-link/logs.",
+      "default": ""
     }
   }
 }

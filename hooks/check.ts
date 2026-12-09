@@ -7,6 +7,8 @@ import type { Arm, DeliveryChoice, EventName, IgnoreKey, Link, Snapshot } from '
 import { checkDeployed, type DeployTargets } from './deploy'
 import { armEvents, choiceFor, ignoreList, isListed, pendingOnce, unlinksWhenDone, type Defaults } from './delivery'
 import { api, enc, selfName, type ApiResult, type FailKind } from './glab'
+import { log } from './log'
+import { shortName } from './mr-ref'
 
 export type CheckCfg = { glabPath: string; targets: DeployTargets; defaults: Defaults }
 
@@ -147,6 +149,7 @@ export async function checkLink(
   }
   const wake: string[] = []
   const quiet: string[] = []
+  const name = shortName(link)
   const fired = { ...link.fired }
   let arms = [...link.arms]
 
@@ -181,7 +184,9 @@ export async function checkLink(
       const me = await whoAmI()
       if (!me.ok) return { ok: false as const, kind: me.kind, detail: me.detail }
     }
-    return { ok: true as const, data: isListed(list, user, meName) }
+    const isOn = isListed(list, user, meName)
+    if (isOn) log.info(`not delivered: ${key} by ${user}, who is ignored (${list.join(', ')})`, { link: name })
+    return { ok: true as const, data: isOn }
   }
 
   // Comments: read only when the count moved or a comment wait is armed.
@@ -244,13 +249,16 @@ export async function checkLink(
         const choice = choiceFor(link, 'comment', cfg.defaults)
         const news = fresh(people.filter(heard), noteSince ?? (link.isNotesUnread ? link.linkedAt : null))
         const untold = news.filter(n => !told.has(n.id))
+        for (const n of fresh(people, noteSince ?? (link.isNotesUnread ? link.linkedAt : null)).filter(n => !heard(n) && !told.has(n.id))) {
+          log.info(`not delivered: comment by ${n.author.username}, who is ignored (${ignored.join(', ')})`, { link: name, note: n.id })
+        }
         if (link.once?.comment && news.length > 0) {
           // New comments you'd hear use it up, though a wait may have reported them already.
           // The one wake carries everything this check found.
           untold.forEach(wakeWith)
           spent.add('comment')
         } else for (const n of untold) {
-          if (choice === 'off') continue
+          if (choice === 'off') { log.info(`not delivered: comment by ${n.author.username} (comment is off)`, { link: name, note: n.id }); continue }
           if (choice === 'always' && !link.once?.comment) wakeWith(n)
           else quiet.push(line(n, 300))
         }
@@ -306,6 +314,7 @@ export async function checkLink(
   const send = (e: EventName, urgent: string, calm = urgent) => {
     if (handled.has(e)) {
       if (choose(e) === 'once') waking.add(e)
+      log.debug(`not repeated: ${calm} (a one-time wake already reported it)`, { link: name })
       return
     }
     deliverAs(e, urgent, calm)
@@ -316,10 +325,14 @@ export async function checkLink(
     if (c === 'once') waking.add(e)
     if (isWake(c)) wake.push(urgent)
     else if (c === 'quiet') quiet.push(calm)
+    else log.info(`not delivered: ${calm} (${e} is off)`, { link: name })
   }
   /** A change a person made: left out when they are ignored for it. */
   const sendBy = async (e: EventName & IgnoreKey, user: string | null | undefined, text: string) => {
-    if (choose(e) === 'off') return null
+    if (choose(e) === 'off') {
+      log.info(`not delivered: ${text}${user ? ` by ${user}` : ''} (${e} is off)`, { link: name })
+      return null
+    }
     const skip = await isIgnored(e, user)
     if (!skip.ok) return skip
     if (!skip.data) send(e, user ? `${text} by ${user}` : text)

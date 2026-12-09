@@ -7,6 +7,7 @@ import { checkLink, describeArm, type CheckCfg, type CheckOutcome } from './chec
 import { parseTargets } from './deploy'
 import { choiceFor, eventsOf, ISSUE_ARMS, MR_ARMS, pendingOnce, readDefaults, unlinksWhenDone, type Defaults } from './delivery'
 import { linkDetail, outageLine, wakeText } from './format'
+import { flushLog, log, logFile, logWriteError } from './log'
 import { api, needsPerson, selfName, setupHelp, type FailKind } from './glab'
 import { linkKey, matchLinked, parseMr, shortName, type MrRef } from './mr-ref'
 import { diagLine, noteDiag, save } from './persist'
@@ -114,6 +115,8 @@ async function remember($: EngineInterface, key: string, deploys: string[]) {
 
 async function queue($: EngineInterface, link: Link, wake: string[], q: string[]) {
   const name = shortName(link)
+  for (const x of wake) log.info(`wake queued: ${x}`, { link: name })
+  for (const x of q) log.info(`quiet: ${x}`, { link: name })
   if (q.length) await update($, quiet, l => [...l, ...q.map(x => `${name}: ${x}`)].slice(-200))
   if (wake.length) await update($, pendingWake, l => [...l, ...wake.map(x => `${name}: ${x}`)])
 }
@@ -131,6 +134,7 @@ async function hostFailed($: EngineInterface, rt: Runtime, host: string, kind: s
     nextTryAt: mark > now && mark < backoff ? mark : backoff,
     hasWoken: old?.hasWoken ?? false, hasNotified: old?.hasNotified ?? false,
   }
+  log.error(`GitLab ${host} failing (${kind}: ${detail}); try ${failures}, next at ${iso(h.nextTryAt)}`)
   const isPersonal = needsPerson(kind as FailKind)
   if (isPersonal && !h.hasNotified) {
     h.hasNotified = true
@@ -150,6 +154,7 @@ async function hostFailed($: EngineInterface, rt: Runtime, host: string, kind: s
 async function hostOk($: EngineInterface, host: string, now: number) {
   const h = (await read($, health))[host]
   if (!h) return
+  log.info(`GitLab ${host} reachable again`)
   await update($, quiet, l => [...l, `GitLab ${host} reachable again after ${Math.round((now - h.since) / 60000)} min`])
   await update($, health, all => without(all, host))
 }
@@ -162,6 +167,12 @@ async function checkDue($: EngineInterface, rt: Runtime, key: string, now: numbe
   // Unlinked while the check ran: nothing it found is wanted.
   if (!(await read($, links))[key]) return
   if (out.ok) {
+    const name = shortName(link)
+    if (!out.wake.length && !out.quiet.length && !out.broken.length) {
+      log.debug(`checked: ${out.link?.snap?.state ?? 'done'}, nothing to deliver`, { link: name })
+    }
+    for (const x of out.broken) log.info(`wake cancelled: ${x}`, { link: name })
+    if (out.link === null) log.info('unlinked: finished and nothing left to wait for', { link: name })
     await hostOk($, link.host, now)
     await apply($, rt, link, out, now)
     await remember($, key, out.reportedDeploys)
@@ -179,6 +190,7 @@ async function checkDue($: EngineInterface, rt: Runtime, key: string, now: numbe
 async function checkFailed(
   $: EngineInterface, rt: Runtime, link: Link, out: CheckOutcome & { ok: false }, now: number, downHosts: Set<string>,
 ) {
+  log.error(`check failed (${out.kind}: ${out.detail})`, { link: shortName(link) })
   // A timeout can be one slow request, so network failures are probed too.
   const probe = needsPerson(out.kind) ? null : await api<unknown>($, link.host, 'user', rt.glabPath)
   // Unlinked while we asked: say nothing about it.
@@ -193,6 +205,7 @@ async function checkFailed(
   }
   await hostOk($, link.host, now)
   if (out.gone) {
+    log.info('unlinked: GitLab no longer has it, or glab has no access (404)', { link: shortName(link) })
     await update($, links, all => without(all, link.key))
     const msg = `${link.kind === 'issue' ? 'issue' : 'MR'} not found (deleted, moved, or no access); unlinked`
     if (link.arms.length) await queue($, link, [`${msg}; disarmed: ${link.arms.map(describeArm).join(', ')}`], [])
@@ -233,9 +246,11 @@ export async function tick($: EngineInterface, rt: Runtime) {
     await tickOnce($, rt)
   } catch (err) {
     const at = await $.clock.now()
+    log.error(`check run failed: ${String(err).slice(0, 500)}`)
     await noteDiag($, rt.sessionKey, d => ({ ...d, lastError: String(err).slice(0, 300), lastErrorAt: at }))
   } finally {
     rt.isTicking = false
+    await flushLog($)
   }
 }
 
@@ -252,12 +267,14 @@ async function tickOnce($: EngineInterface, rt: Runtime) {
       l => l.nextCheckAt <= now && (hs[l.host]?.nextTryAt ?? 0) <= now,
     )
     const downHosts = new Set<string>()
+    if (due.length) log.debug(`checking ${due.length} due: ${due.map(l => shortName(l)).join(', ')}`)
     for (const queued of due) {
       if (downHosts.has(queued.host)) continue
       try {
         await inTurn(rt, () => checkDue($, rt, queued.key, now, downHosts))
       } catch (err) {
         // One link's surprise must not stop the others being checked.
+        log.error(`check failed unexpectedly: ${String(err).slice(0, 500)}`, { link: queued.key })
         await noteDiag($, rt.sessionKey, d => ({ ...d, lastError: `${queued.key}: ${String(err)}`.slice(0, 300), lastErrorAt: now }))
       }
     }
@@ -268,7 +285,10 @@ async function tickOnce($: EngineInterface, rt: Runtime) {
 
 /** One wake for everything pending, only while the session is idle. */
 export async function deliver($: EngineInterface, rt: Runtime) {
-  if (rt.isBusy || rt.isSubmitting) return
+  if (rt.isBusy || rt.isSubmitting) {
+    if (rt.isBusy && log.isDebug() && (await read($, pendingWake)).length) log.debug('wake held: a turn is running')
+    return
+  }
   if ((await read($, pendingWake)).length === 0 || (await $.clock.now()) < rt.wakeRetryAt) return
   if (rt.isSubmitting) return
   rt.isSubmitting = true
@@ -295,8 +315,10 @@ export async function deliver($: EngineInterface, rt: Runtime) {
     }
     if (refused === null) {
       rt.wakeDrops = 0
+      log.info(`wake sent: ${lines.length} change${lines.length === 1 ? '' : 's'}${also.length ? `, with ${also.length} quiet` : ''}`)
       return
     }
+    log.error(`wake not taken by the engine (${refused}); retrying`)
     // The prompt did not get in: put everything back and try again, backing off.
     const at = await $.clock.now()
     rt.wakeRetryAt = at + Math.min(15_000 * 2 ** rt.wakeDrops++, rt.maxBackoffMs)
@@ -500,7 +522,9 @@ export async function listText($: EngineInterface, rt: Runtime): Promise<string>
   for (const [host, h] of Object.entries(hs)) lines.push(outageLine(host, h, now))
   for (const problem of rt.settingsErrors) lines.push(`Settings problem: ${problem}`)
   const diag = await diagLine($, rt.sessionKey)
-  return [lines.length ? lines.join('\n') : 'No MRs or issues are linked to this session.', diag].join('\n')
+  const file = logFile()
+  const logLine = file ? `log: ${file}${logWriteError() ? ` (last write failed: ${logWriteError()})` : ''}` : 'log: off'
+  return [lines.length ? lines.join('\n') : 'No MRs or issues are linked to this session.', diag, logLine].join('\n')
 }
 
 /** The actions behind the tools: each saves the session's values when done. */
