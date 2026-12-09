@@ -1612,6 +1612,15 @@ test('cancel_wake finds a linked issue by a short reference from outside its rep
   expect(String((await call($, 'gitlab_cancel_wake', { issue: 'app#6' })).result)).toContain('app#6')
 })
 
+test('cancelling the last wake on a closed issue says it unlinks it', async ($, on) => {
+  const { change } = await issueAt($, on)
+  await call($, 'gitlab_wake_on', { issue: ISSUE, condition: 'comment' })
+  await change({ state: 'closed' })
+  const r = String((await call($, 'gitlab_cancel_wake', { issue: '#5' })).result)
+  expect(r).toBe('Cancelled on app#5: comment. It is closed with nothing left to wait for, so it is unlinked too.')
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('No MRs or issues are linked')
+})
+
 const LOGS = '/logs'
 
 /** Files in memory, answering the plugin's $.fs as the engine would. */

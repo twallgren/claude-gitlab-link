@@ -501,16 +501,22 @@ async function unarmInner($: EngineInterface, rt: Runtime, mrText: string, armId
   if (!l) return `${shortName(ref)} is not linked.`
   const key = l.key
   const removed = l.arms.filter(a => (armId ? a.id === armId : condition ? a.kind === condition : true))
+  let unlinkedAs: string | undefined
   await update($, links, all => {
     const cur = all[key]
     if (!cur) return all
     const arms = cur.arms.filter(a => !removed.some(r => r.id === a.id))
     const isDone = !!cur.snap && cur.snap.state !== 'opened' && arms.length === 0 && pendingOnce(cur, cur.snap.state).length === 0
-    if (isDone && unlinksWhenDone(cur, rt.defaults)) return without(all, key)
+    if (isDone && unlinksWhenDone(cur, rt.defaults)) { unlinkedAs = cur.snap!.state; return without(all, key) }
     return { ...all, [key]: { ...cur, arms } }
   })
+  if (unlinkedAs) {
+    await dropLink($, key, l)
+    log.info(`unlinked: ${unlinkedAs}, and its last one-time wake was cancelled`, { link: shortName(ref) })
+  }
+  const after = unlinkedAs ? `. It is ${unlinkedAs} with nothing left to wait for, so it is unlinked too.` : ''
   return removed.length
-    ? `Cancelled on ${shortName(ref)}: ${removed.map(describeArm).join(', ')}`
+    ? `Cancelled on ${shortName(ref)}: ${removed.map(describeArm).join(', ')}${after}`
     : `No matching one-time wake was set on ${shortName(ref)}.`
 }
 
