@@ -29,7 +29,7 @@ export function linkDetail(link: Link, defaults: Defaults): string {
   const lines = [linkStatus(link)]
   if (link.snap) lines.push(`  ${link.snap.title} ${link.snap.webUrl}`)
   lines.push(...describeDelivery(link, defaults).map(l => `  ${l}`))
-  for (const a of link.arms) lines.push(`  one-time wake ${a.id}: ${describeArm(a)} (since ${a.armedAt})`)
+  for (const a of link.arms) lines.push(`  one-time wake ${a.id}: ${describeArm(a)} (set ${a.armedAt})`)
   return lines.join('\n')
 }
 

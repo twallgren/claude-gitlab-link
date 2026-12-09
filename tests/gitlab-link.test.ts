@@ -505,6 +505,20 @@ test('comment times are compared as times, whatever their offset', async ($, on)
   expect(w.wakes.length).toBe(1)
 })
 
+test('a comment wake names the since it was given, and hears a comment made after it', async ($, on) => {
+  const g = fakeGitlab()
+  const clock = mock.clock(on, { now: Date.parse('2026-11-25T12:00:00Z') })
+  const w = world(on, g)
+  await start($)
+  const text = String((await call($, 'gitlab_wake_on', { mr: URL, condition: 'comment', since: '2026-11-25T10:00:00Z' })).result)
+  expect(text).toContain('comment after 2026-11-25T10:00:00Z')
+  expect(text).not.toContain('(since ')
+  // Made before the call but after the since: GitLab can show a comment late.
+  g.notes.push({ id: 1, body: 'before the call', system: false, created_at: '2026-11-25T11:00:00Z', author: { username: 'reviewer' } })
+  await clock.advance(61_000)
+  expect(w.wakes.join('')).toContain('before the call')
+})
+
 test('a since that is not a time is refused', async ($, on) => {
   const g = fakeGitlab()
   mock.clock(on, { now: 1 })

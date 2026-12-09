@@ -99,7 +99,8 @@ export const describeArm = (a: Arm) => {
   switch (a.kind) {
     case 'pipeline': return a.status === 'failed' ? 'pipeline (failed only)' : a.status === 'success' ? 'pipeline (success only)' : 'pipeline'
     case 'job': return `job ${a.jobId}`
-    case 'comment': return a.from ? `comment from ${a.from}` : 'comment'
+    // A since the caller gave is the wake's own condition: name it, or the answer looks as if it was ignored.
+    case 'comment': return `comment${a.from ? ` from ${a.from}` : ''}${a.since && a.since !== a.armedAt ? ` after ${a.since}` : ''}`
     case 'deployed': return `deployed ${a.target}${a.job ? ` (${a.job})` : ''}`
     case 'label': return a.label ? `label ${a.label} ${a.action ?? 'added'}` : 'label change'
     case 'assignees': return 'assignee change'
