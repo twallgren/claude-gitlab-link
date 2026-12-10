@@ -33,8 +33,8 @@ async function answered<R extends { result: string } | { deny: string } | { text
   await flushLog($)
   return r
 }
-const mrProp = { type: 'string', description: 'A merge request: its URL, group/project!123, or !123 for this repository.' }
-const issueProp = { type: 'string', description: 'An issue, instead of mr: its URL (/-/issues/45 or /-/work_items/45), group/project#45, or #45 or 45 for this repository.' }
+const mrProp = { type: 'string', description: 'A merge request: its URL, group/project!123, project!123 in the default group, or !123 for this repository (else the default project).' }
+const issueProp = { type: 'string', description: 'An issue, instead of mr: its URL (/-/issues/45 or /-/work_items/45), group/project#45, project#45 in the default group, or #45 or 45 for this repository (else the default project).' }
 
 /** The MR or issue a call names, as one reference. */
 function targetOf(i: { mr?: string; issue?: string }): string | { error: string } {
@@ -201,7 +201,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'gitlab-link',
       description: 'Link a GitLab MR or issue to this session, or list what is linked',
-      argumentHint: '[MR or issue url | group/project!123 | group/project#45 | !123 | #45]',
+      argumentHint: '[MR or issue url | group/project!123 | project#45 | !123 | #45]',
     })
     await $.command.register({
       name: 'gitlab-unlink',

@@ -1,7 +1,7 @@
 {
   "name": "gitlab-link",
   "displayName": "GitLab Link",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Hand a GitLab merge request or issue to Claude and get on with something else: the session wakes when a pipeline fails, a reviewer comments, the MR merges or a deploy lands. gitlab.com or self-hosted.",
   "types": "./types/index.d.ts",
   "author": {
@@ -228,6 +228,18 @@
       "title": "glab executable",
       "description": "Path to glab. Left as glab, the usual install folders are tried too.",
       "default": "glab"
+    },
+    "defaultGroup": {
+      "type": "string",
+      "title": "Default group",
+      "description": "The group for a project named without one: with 61c, 801built#40 means 61c/801built#40. Empty: give the group.",
+      "default": ""
+    },
+    "defaultProject": {
+      "type": "string",
+      "title": "Default project",
+      "description": "The project for #45 or !12 when the session is not in a GitLab repository, as group/project or, with a default group, just the project. Empty: give the project.",
+      "default": ""
     },
     "logLevel": {
       "type": "string",

@@ -327,6 +327,35 @@ test('group/project!N outside a repository takes the host from GITLAB_HOST', asy
   expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
 })
 
+test('defaultGroup fills in a project named without its group', { options: { defaultGroup: 'grp' } }, async ($, on) => {
+  const g = fakeGitlab()
+  mock.clock(on, { now: 1 })
+  mock.env(on, { GITLAB_HOST: 'gl.example.com' })
+  world(on, g)
+  await start($)
+  expect(String((await call($, 'gitlab_link', { mr: 'app!7' })).result)).toContain('app!7 · opened')
+  expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
+})
+
+test('a project named without its group, and no defaultGroup, says how to fix it', async ($, on) => {
+  const g = fakeGitlab()
+  mock.clock(on, { now: 1 })
+  world(on, g)
+  await start($)
+  const r = await call($, 'gitlab_link', { mr: 'app!7' })
+  expect(String(r.deny ?? r.result)).toContain('"app!7" has no group: give group/app!7, or set the defaultGroup setting.')
+})
+
+test('defaultProject names the project for !N outside a repository, with defaultGroup in front', { options: { defaultGroup: 'grp', defaultProject: 'app' } }, async ($, on) => {
+  const g = fakeGitlab()
+  mock.clock(on, { now: 1 })
+  mock.env(on, { GITLAB_HOST: 'gl.example.com' })
+  world(on, g)
+  await start($)
+  expect(String((await call($, 'gitlab_link', { mr: '!7' })).result)).toContain('app!7 · opened')
+  expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
+})
+
 test('a closed MR is checked at the slow rate, and at the normal rate once reopened', async ($, on) => {
   const g = fakeGitlab()
   const clock = mock.clock(on, { now: 1_000_000 })

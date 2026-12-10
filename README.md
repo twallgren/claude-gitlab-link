@@ -87,6 +87,8 @@ The model gets these tools; people get `/gitlab-link [MR or issue]`, `/gitlab-un
 
 An MR can be named by its URL, as `group/project!123`, or as `!123` for the session's own repository. An issue is named the same way with `#`: its URL (`/-/issues/45` or `/-/work_items/45`), `group/project#45` or `#45`; the tools take it as `issue` in place of `mr`. Outside a repository, `group/project!123` uses the host in `GITLAB_HOST` when it is set (as glab does), else the one host glab is logged in to; with several hosts and no `GITLAB_HOST`, give the URL.
 
+Set `defaultGroup` (for example `61c`) and a project can be named without its group: `801built#40` means `61c/801built#40`. Set `defaultProject` (`61c/traderos`, or `traderos` with a default group) and `#45` or `!12` means that project when the session is not in a GitLab repository; inside one, its own project still wins.
+
 | Tool | What it does |
 | --- | --- |
 | `gitlab_link` | Links an MR or issue and returns its status and how it behaves. On one already linked, changes its delivery, ignored users or unlinking. |
@@ -233,6 +235,8 @@ Run `/gitlab-link-settings` to list them with their current values, and `/gitlab
 | `issueUnlinkWhenClosed` | `true` | Unlink a closed issue once no one-time wake remains. |
 | `deployTargets` | `{}` | Named deploy targets per project, as JSON (see above). |
 | `glabPath` | `glab` | The glab executable. Left as `glab`, `/opt/homebrew/bin` and `/usr/local/bin` are tried too. |
+| `defaultGroup` | *(empty)* | The group for a project named without one (`801built#40`). |
+| `defaultProject` | *(empty)* | The project for `#45` or `!12` outside a GitLab repository: `group/project`, or just the project with `defaultGroup`. |
 | `logLevel` | `info` | How much the [activity log](#activity-log) records: `off`, `error`, `info` or `debug`. |
 | `logMaxKB` | `1024` | Size at which a session's log rolls over (up to 4000). |
 | `logKeepDays` | `14` | Delete a session's log after this many days with no writes. `0` keeps them. |

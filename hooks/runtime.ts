@@ -9,7 +9,7 @@ import { choiceFor, eventsOf, ISSUE_ARMS, MR_ARMS, pendingOnce, readDefaults, un
 import { linkDetail, outageLine, wakeText } from './format'
 import { flushLog, log, logFile, logWriteError } from './log'
 import { api, needsPerson, selfName, setupHelp, type FailKind } from './glab'
-import { linkKey, matchLinked, parseMr, shortName, type MrRef } from './mr-ref'
+import { linkKey, matchLinked, parseMr, shortName, type MrRef, type RefDefaults } from './mr-ref'
 import { diagLine, noteDiag, save } from './persist'
 
 // The session's values (declared again, identically, in each file that reads them).
@@ -25,6 +25,7 @@ export type Runtime = {
   maxBackoffMs: number
   outageMs: number
   glabPath: string
+  names: RefDefaults
   defaults: Defaults
   settingsErrors: string[]
   cfg: CheckCfg
@@ -54,6 +55,7 @@ export function makeRuntime(options: PluginOptions): Runtime {
     maxBackoffMs: num('retryMaxSeconds', 600) * 1000,
     outageMs: num('outageWakeAfterMinutes', 60) * 60_000,
     glabPath,
+    names: { group: String(options.defaultGroup ?? '').trim() || undefined, project: String(options.defaultProject ?? '').trim() || undefined },
     defaults,
     settingsErrors: [...errors, ...('error' in targets ? [String(targets.error)] : [])],
     cfg: { glabPath, targets: 'error' in targets ? {} : targets, defaults },
@@ -384,7 +386,7 @@ async function linkAndCheckInner(
   arm?: ArmSpec,
   isFromPerson = false,
 ): Promise<{ error: string } | { text: string }> {
-  const ref = await parseMr($, mrText, rt.glabPath)
+  const ref = await parseMr($, mrText, rt.glabPath, rt.names)
   if ('error' in ref) return ref
   const now = await $.clock.now()
   const key = linkKey(ref)
@@ -460,7 +462,7 @@ async function findLink($: EngineInterface, rt: Runtime, text: string): Promise<
     return { error: `${text.trim()} matches ${found.map(l => `${l.project}${l.kind === 'issue' ? '#' : '!'}${l.iid}`).join(' and ')}: give the project.` }
   }
   if (found?.length === 1) return { ref: found[0]!, link: found[0]! }
-  const ref = await parseMr($, text, rt.glabPath)
+  const ref = await parseMr($, text, rt.glabPath, rt.names)
   if ('error' in ref) return ref
   return { ref, link: (await read($, links))[linkKey(ref)] }
 }
