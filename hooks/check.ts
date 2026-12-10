@@ -481,13 +481,16 @@ export async function checkLink(
     if (choiceFor(link, e, cfg.defaults) === 'always') delivery[e] = 'quiet'
   }
 
+  // Already finished at the first check: it stays linked, since unlinking when done
+  // is for an item that finishes while linked. A reopen clears this.
+  const wasDoneWhenLinked = cur.state !== 'opened' && (!link.snap || !!link.wasDoneWhenLinked) ? true : undefined
   const next: Link = {
-    ...link, ...(spent.size ? { delivery, once } : {}),
+    ...link, ...(spent.size ? { delivery, once } : {}), wasDoneWhenLinked,
     snap: cur, fired, noteSince, arms: keep, reportedDeploys, isNotesUnread, owes, held: undefined,
     isForbidden: false, failing: undefined,
   }
   const isFinished = cur.state !== 'opened' && keep.length === 0 && pendingOnce(next, cur.state).length === 0
-    && unlinksWhenDone(link, cfg.defaults)
+    && unlinksWhenDone(link, cfg.defaults) && !wasDoneWhenLinked
   // A finished MR stays for a few more checks while something on it is still unread.
   const held = (link.held ?? 0) + 1
   const isHeld = isFinished && unread.length > 0 && held <= RETRIES

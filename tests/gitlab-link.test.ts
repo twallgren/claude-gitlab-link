@@ -356,6 +356,39 @@ test('defaultProject names the project for !N outside a repository, with default
   expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
 })
 
+test('an MR already merged when linked stays linked, with a note, until it is reopened and merged again', async ($, on) => {
+  const g = fakeGitlab()
+  g.mr = { ...g.mr, state: 'merged' }
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world(on, g)
+  await start($)
+  const r = String((await call($, 'gitlab_link', { mr: URL })).result)
+  expect(r).toContain('is already merged, so it will not be unlinked automatically')
+  expect(r).toContain('already merged when linked: stays linked until you unlink it')
+  await clock.advance(301_000)
+  const listed = () => call($, 'gitlab_list_links', {}).then(x => String(x.result))
+  expect(await listed()).toContain('· merged')
+  g.mr = { ...g.mr, state: 'opened' }
+  await clock.advance(301_000)
+  expect(await listed()).toContain('once merged or closed: unlinks')
+  g.mr = { ...g.mr, state: 'merged' }
+  await clock.advance(61_000)
+  expect(await listed()).toContain('No MRs or issues are linked')
+})
+
+test('an issue already closed when linked stays linked, with a note', async ($, on) => {
+  const g = fakeGitlab()
+  g.issue = { state: 'closed', title: 'Broken thing', web_url: ISSUE, user_notes_count: 0, labels: [], assignees: [], merge_requests_count: 0 }
+  g.issueNotes = []
+  const clock = mock.clock(on, { now: T0 })
+  world(on, g)
+  await start($)
+  const r = String((await call($, 'gitlab_link', { issue: ISSUE })).result)
+  expect(r).toContain('is already closed, so it will not be unlinked automatically')
+  await clock.advance(301_000)
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('app#5 · closed')
+})
+
 test('a closed MR is checked at the slow rate, and at the normal rate once reopened', async ($, on) => {
   const g = fakeGitlab()
   const clock = mock.clock(on, { now: 1_000_000 })

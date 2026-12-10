@@ -127,6 +127,8 @@ export type Link = {
   failing?: { since: number; count: number; isTold: boolean }
   /** The first read of the notes failed: older comments are not news when one succeeds. */
   isNotesUnread?: boolean
+  /** It was already merged or closed when linked: unlinking when done waits until it is reopened. */
+  wasDoneWhenLinked?: boolean
 }
 
 /** A host that is failing: one record per outage. */

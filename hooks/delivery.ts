@@ -176,7 +176,9 @@ export function describeDelivery(link: Link, d: Defaults): string[] {
     `off: ${by('off')}`,
     ...(changed.length ? [`changed for this link: ${changed.join(', ')}`] : []),
     `ignored users (@me is glab's user): ${ignored.length ? ignored.join('; ') : 'none'}${link.ignored ? ' (changed for this link)' : ''}`,
-    unlinksWhenDone(link, d)
+    unlinksWhenDone(link, d) && link.wasDoneWhenLinked && link.snap
+      ? `already ${link.snap.state} when linked: stays linked until you unlink it (it unlinks itself only if reopened and then ${link.kind === 'issue' ? 'closed' : 'merged or closed'} again)`
+      : unlinksWhenDone(link, d)
       ? `once ${link.kind === 'issue' ? 'closed' : 'merged or closed'}: unlinks when no one-time wake or "once" choice remains, and reports nothing after that`
       : `once ${link.kind === 'issue' ? 'closed' : 'merged or closed'}: stays linked until you unlink it`,
   ]

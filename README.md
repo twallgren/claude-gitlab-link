@@ -185,6 +185,8 @@ With **Unlink after merge or close** on (the default), a merged or closed MR is 
 
 If its comments or approvals can't be read just then, it stays linked for a few more checks, then says what it couldn't read.
 
+This applies to an MR or issue that finishes while linked. One that is already merged or closed when you link it stays linked, and the answer says so: unlink it yourself when you are done. If it is reopened, the setting applies again.
+
 A merged or closed MR that stays linked with no one-time wake on it is checked less often, so a reopening or a comment can take that long to show. While a one-time wake or a "once" choice is pending, it is checked at the normal rate.
 
 ### Deploy targets

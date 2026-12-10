@@ -443,8 +443,11 @@ async function linkAndCheckInner(
   if (isFromPerson) await queue($, withArm, [...out.wake, ...out.broken], out.quiet)
   const after = (await read($, links))[key]
   const found = [...out.wake.map(w => `met now: ${w}`), ...out.broken, ...out.quiet]
+  const warn = !existing && after?.wasDoneWhenLinked && after.snap && unlinksWhenDone(after, rt.defaults)
+    ? [`Note: ${shortName(ref)} is already ${after.snap.state}, so it will not be unlinked automatically. Unlink it with /gitlab-unlink ${shortName(ref)} when you are done.`, '']
+    : []
   return {
-    text: [
+    text: [...warn,
       after ? linkDetail(after, rt.defaults) : `${shortName(ref)}: no longer linked`,
       ...(found.length ? ['', ...found] : []),
     ].join('\n'),
@@ -509,7 +512,7 @@ async function unarmInner($: EngineInterface, rt: Runtime, mrText: string, armId
     if (!cur) return all
     const arms = cur.arms.filter(a => !removed.some(r => r.id === a.id))
     const isDone = !!cur.snap && cur.snap.state !== 'opened' && arms.length === 0 && pendingOnce(cur, cur.snap.state).length === 0
-    if (isDone && unlinksWhenDone(cur, rt.defaults)) { unlinkedAs = cur.snap!.state; return without(all, key) }
+    if (isDone && unlinksWhenDone(cur, rt.defaults) && !cur.wasDoneWhenLinked) { unlinkedAs = cur.snap!.state; return without(all, key) }
     return { ...all, [key]: { ...cur, arms } }
   })
   if (unlinkedAs) {
