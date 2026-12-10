@@ -6,6 +6,15 @@ import { setupHint, type FailKind } from './glab'
 import { shortName } from './mr-ref'
 
 export function linkStatus(link: Link): string {
+  return `${shortName(link)} · ${linkState(link)}`
+}
+
+/** The item's page: what GitLab gave, else built from its host, project and number. */
+export const pageOf = (link: Link) =>
+  link.snap?.webUrl || `https://${link.host}/${link.project}/-/${link.kind === 'issue' ? 'issues' : 'merge_requests'}/${link.iid}`
+
+/** The band's text after the item's name: its state, pipeline, wakes and problems. */
+export function linkState(link: Link): string {
   const s = link.snap
   const parts: string[] = []
   if (!s) parts.push('not read yet')
@@ -22,7 +31,7 @@ export function linkStatus(link: Link): string {
   if (link.arms.length > 0) parts.push(`wakes on: ${link.arms.map(describeArm).join(', ')}`)
   if (link.failing) parts.push('checks failing')
   if (link.isForbidden) parts.push('not allowed to read (403)')
-  return `${shortName(link)} · ${parts.join(' · ')}`
+  return parts.join(' · ')
 }
 
 export function linkDetail(link: Link, defaults: Defaults): string {

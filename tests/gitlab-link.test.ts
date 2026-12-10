@@ -389,6 +389,18 @@ test('an issue already closed when linked stays linked, with a note', async ($, 
   expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('app#5 · closed')
 })
 
+test('the band names each linked item with a link to its page', async ($, on) => {
+  const g = fakeGitlab()
+  mock.clock(on, { now: 1_000_000 })
+  world(on, g)
+  await start($)
+  await call($, 'gitlab_link', { mr: URL })
+  const ui = await $.ui.mount({ plugin: 'gitlab-link', surface: 'desktop', component: 'AbovePrompt', props: {} })
+  const link: any = await ui.find({ type: 'Link' })
+  expect(link?.props?.href).toBe(g.mr.web_url)
+  await ui.unmount()
+})
+
 test('a closed MR is checked at the slow rate, and at the normal rate once reopened', async ($, on) => {
   const g = fakeGitlab()
   const clock = mock.clock(on, { now: 1_000_000 })

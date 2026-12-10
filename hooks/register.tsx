@@ -5,7 +5,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { ArmKind, DeliveryChoice, EventName } from '../types'
 import { ALL_EVENTS, CHOICES, checkIgnored, ISSUE_ARMS, MR_ARMS, PERSON_EVENTS } from './delivery'
-import { linkStatus, outageLine, quietText, wakeRow } from './format'
+import { linkState, outageLine, pageOf, quietText, wakeRow } from './format'
+import { shortName } from './mr-ref'
 import { flushLog, log, startLog } from './log'
 import { restore, save } from './persist'
 import { settingsText } from './settings'
@@ -314,11 +315,11 @@ export const register: Register = (on, options) => {
     const all = Object.values(await read($, links))
     const hs = Object.entries(await read($, health))
     if (e.props.hasSurvey || (all.length === 0 && hs.length === 0)) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Link, Text } = $.ui.resolve(e)
     const now = await $.clock.now()
     return (
       <Box flexDirection="column">
-        {all.map(l => <Text dimColor>{linkStatus(l)}</Text>)}
+        {all.map(l => <Text dimColor><Link href={pageOf(l)}>{shortName(l)}</Link>{` · ${linkState(l)}`}</Text>)}
         {hs.map(([host, h]) => <Text color="warning">{outageLine(host, h, now)}</Text>)}
       </Box>
     )
