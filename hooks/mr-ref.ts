@@ -1,7 +1,7 @@
 // Parsing the ways a person or the model names an MR.
 import type { EngineInterface } from 'claude-code'
 
-import { api, setupHelp } from './glab'
+import { api, resolveGlab, setupHelp } from './glab'
 
 export type MrRef = { host: string; project: string; iid: number; kind?: 'issue' }
 
@@ -98,21 +98,22 @@ async function envHost($: EngineInterface): Promise<string | null> {
 
 /** The host glab is logged in to, when it is logged in to exactly one. */
 async function onlyGlabHost($: EngineInterface, glabPath: string): Promise<{ host: string } | { error: string }> {
-  for (const bin of glabPath === 'glab' ? ['glab', '/opt/homebrew/bin/glab', '/usr/local/bin/glab'] : [glabPath]) {
-    let out
-    try {
-      out = await $.process.run([bin, 'auth', 'status'], { env: { NO_COLOR: '1' } })
-    } catch {
-      continue
-    }
-    const hosts = [...new Set([...`${out.stdout}\n${out.stderr}`.matchAll(/Logged in to (\S+) as/g)].map(m => m[1]!))]
-    if (hosts.length === 1) return { host: hosts[0]! }
-    if (hosts.length === 0) {
-      return { error: 'glab is not logged in to any GitLab host. Give the URL, and have the person log in with `glab auth login --hostname <host>`.' }
-    }
-    return { error: `glab is logged in to several hosts (${hosts.join(', ')}). Give the URL instead.` }
+  const glab = await resolveGlab($, glabPath)
+  if (!glab.ok) return { error: setupHelp(glab.kind, '<your GitLab host>') ?? glab.detail }
+  let out
+  try {
+    out = await $.process.run([glab.data, 'auth', 'status', '--all'], { env: { NO_COLOR: '1', GLAB_CHECK_UPDATE: 'false' } })
+  } catch (err) {
+    return { error: `glab auth status failed: ${String(err).slice(0, 200)}` }
   }
-  return { error: setupHelp('missing', '<your GitLab host>') ?? 'glab is not installed.' }
+  // glab exits 1 when any host's login fails, the token-less gitlab.com entry of its default
+  // config included, so only the hosts it reports as logged in count.
+  const hosts = [...new Set([...`${out.stdout}\n${out.stderr}`.matchAll(/Logged in to (\S+) as/g)].map(m => m[1]!))]
+  if (hosts.length === 1) return { host: hosts[0]! }
+  if (hosts.length === 0) {
+    return { error: 'glab is not logged in to any GitLab host. Give the URL, and have the person log in with `glab auth login --hostname <host>`.' }
+  }
+  return { error: `glab is logged in to several hosts (${hosts.join(', ')}). Give the URL instead.` }
 }
 
 /** The GitLab host and project of the session's own repository, from its origin remote. */

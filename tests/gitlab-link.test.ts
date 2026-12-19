@@ -20,6 +20,7 @@ type Fake = {
   approvals?: { approved: boolean; approved_by: { user: { username: string } }[] }
   deployments?: { sha: string; status: string }[]
   calls: string[]
+  runs: { argv: string[]; init?: { cwd?: string; env?: Record<string, string> } }[]
   /** Paths containing the key answer with this glab error. */
   refuse?: Record<string, string>
   commits?: Record<string, { parent_ids: string[] }>
@@ -33,6 +34,10 @@ type Fake = {
   related?: { iid: number; title: string; web_url: string; author: { username: string } }[]
   /** The engine refuses the next wakes. */
   dropWakes?: number
+  /** What `glab version` prints; glab 1.135.0 when unset. */
+  version?: string
+  /** glab's logins, the default host first; one without a user fails. */
+  logins?: { host: string; user?: string }[]
 }
 
 function fakeGitlab(): Fake {
@@ -43,7 +48,7 @@ function fakeGitlab(): Fake {
       merge_commit_sha: null, squash_commit_sha: null,
       head_pipeline: { id: 11, sha: 'c2', status: 'running', web_url: 'https://gl/p/11' },
     },
-    notes: [], failedJobs: [], pipelines: [], jobs: {}, ancestors: {}, down: null, calls: [],
+    notes: [], failedJobs: [], pipelines: [], jobs: {}, ancestors: {}, down: null, calls: [], runs: [],
   }
 }
 
@@ -54,15 +59,29 @@ const bad = (stderr: string) => ({
   value: { exitCode: 1, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false },
 })
 
+/** `glab auth status` as glab 1.135.0 writes it: the default host only, every host with --all. */
+function authStatus(logins: { host: string; user?: string }[], isAll: boolean) {
+  const shown = isAll ? logins : logins.slice(0, 1)
+  const report = shown.map(l => l.user
+    ? `${l.host}\n  ✓ Logged in to ${l.host} as ${l.user} (keyring)`
+    : `${l.host}\n  x ${l.host}: API call failed: GET https://${l.host}/api/v4/user: 401 {message: 401 Unauthorized}`)
+  const isFailed = shown.some(l => !l.user)
+  if (isFailed) report.push('   ERROR  \n  x could not authenticate to one or more of the configured GitLab instances.')
+  return { value: { exitCode: isFailed ? 1 : 0, stdout: '', stderr: `${report.join('\n')}\n`, isStdoutTruncated: false, isStderrTruncated: false } }
+}
+
 /** The engine beneath the mod: glab answered from `g`, wakes recorded. */
 function world(on: On, g: Fake, store?: Record<string, unknown>) {
   mock.store(on, store)
   const wakes: string[] = []
   const contexts: string[][] = []
-  on('process.run', ((_: unknown, e: { argv: string[] }) => {
-    const path = e.argv[2] ?? ''
+  on('process.run', ((_: unknown, e: Fake['runs'][number]) => {
+    const path = e.argv.at(-1) ?? ''
     g.calls.push(path)
+    g.runs.push(e)
     if (g.missing) return { deny: 'spawn glab ENOENT' }
+    if (e.argv[1] === 'version') return { value: { exitCode: 0, stdout: g.version ?? 'glab 1.135.0 (5ecd5e1)\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (e.argv[1] === 'auth' && g.logins) return authStatus(g.logins, e.argv.includes('--all'))
     if (g.bareError) return { value: { exitCode: 0, stdout: '', stderr: '   ERROR  \n', isStdoutTruncated: false, isStderrTruncated: false } }
     if (g.noLogin) return path === 'user' ? bad('glab: 401 Unauthorized (HTTP 401)') : bad('glab: 404 Not Found (HTTP 404)')
     if (g.down) return bad(g.down)
@@ -120,6 +139,9 @@ async function start($: any) {
 
 const call = ($: any, name: string, input: Record<string, unknown>) =>
   $.tool.call({ tool: `${TOOL}${name}`, ...input })
+
+/** A prompt the person typed. */
+const typed = (text: string) => ({ text, wait: false, origin: { kind: 'composer' as const } })
 
 test('a failed head pipeline wakes once; a running one does not', async ($, on) => {
   const g = fakeGitlab()
@@ -324,7 +346,9 @@ test('group/project!N outside a repository takes the host from GITLAB_HOST', asy
   await start($)
   const r = await call($, 'gitlab_link', { mr: 'grp/app!7' })
   expect(String(r.result)).toContain('app!7 · opened')
-  expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
+  const run = g.runs.find(x => x.argv.at(-1) === 'projects/grp%2Fapp/merge_requests/7')
+  expect(run?.argv.slice(1)).toEqual(['api', 'projects/grp%2Fapp/merge_requests/7'])
+  expect(run?.init).toMatchObject({ cwd: '/', env: { GITLAB_HOST: 'gl.example.com:8443' } })
 })
 
 test('defaultGroup fills in a project named without its group', { options: { defaultGroup: 'grp' } }, async ($, on) => {
@@ -334,7 +358,9 @@ test('defaultGroup fills in a project named without its group', { options: { def
   world(on, g)
   await start($)
   expect(String((await call($, 'gitlab_link', { mr: 'app!7' })).result)).toContain('app!7 · opened')
-  expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
+  const run = g.runs.find(x => x.argv.at(-1) === 'projects/grp%2Fapp/merge_requests/7')
+  expect(run?.argv.slice(1)).toEqual(['api', '--hostname', 'gl.example.com', 'projects/grp%2Fapp/merge_requests/7'])
+  expect(run?.init?.env?.GITLAB_HOST).toBe(undefined)
 })
 
 test('a project named without its group, and no defaultGroup, says how to fix it', async ($, on) => {
@@ -344,6 +370,73 @@ test('a project named without its group, and no defaultGroup, says how to fix it
   await start($)
   const r = await call($, 'gitlab_link', { mr: 'app!7' })
   expect(String(r.deny ?? r.result)).toContain('"app!7" has no group: give group/app!7, or set the defaultGroup setting.')
+})
+
+test('group/project!N outside a repository and without GITLAB_HOST takes the one host glab is logged in to', async ($, on) => {
+  const g = fakeGitlab()
+  // A login glab cannot use, such as the token-less gitlab.com of its default config, makes it exit 1.
+  g.logins = [{ host: 'gl.example.com:8443', user: 'claude-bot' }, { host: 'gitlab.com' }]
+  mock.clock(on, { now: 1 })
+  world(on, g)
+  await start($)
+  expect(String((await call($, 'gitlab_link', { mr: 'grp/app!7' })).result)).toContain('app!7 · opened')
+  const run = g.runs.find(x => x.argv.at(-1) === 'projects/grp%2Fapp/merge_requests/7')
+  expect(run?.init?.env?.GITLAB_HOST).toBe('gl.example.com:8443')
+})
+
+test('group/project!N outside a repository asks for the URL when glab is logged in to several hosts', async ($, on) => {
+  const g = fakeGitlab()
+  // Without --all, glab 1.79 and later report only the default host, the first here.
+  g.logins = [{ host: 'gl.example.com:8443', user: 'claude-bot' }, { host: 'gitlab.com', user: 'octo' }]
+  mock.clock(on, { now: 1 })
+  world(on, g)
+  await start($)
+  const r = await call($, 'gitlab_link', { mr: 'grp/app!7' })
+  expect(denied(r)).toContain('glab is logged in to several hosts (gl.example.com:8443, gitlab.com). Give the URL instead.')
+  expect(String((await call($, 'gitlab_list_links', {})).result)).toContain('No MRs or issues are linked to this session.')
+})
+
+test('a glab older than 1.79 is refused with a hint to update it, and an updated one is taken', async ($, on) => {
+  const g = fakeGitlab()
+  g.version = 'glab 1.78.2 (8a0c3e1)\n'
+  g.logins = [{ host: 'gl.example.com:8443', user: 'claude-bot' }]
+  mock.clock(on, { now: 1 })
+  world(on, g)
+  await start($)
+  for (const mr of [URL, 'grp/app!7']) {
+    const r = await call($, 'gitlab_link', { mr })
+    expect(denied(r)).toContain('glab 1.79 or later is required, found 1.78.2: update glab')
+    expect(denied(r)).toContain('brew upgrade glab')
+  }
+  expect(g.runs.filter(r => r.argv[1] === 'api' || r.argv[1] === 'auth')).toEqual([])
+
+  g.version = 'glab 1.135.0 (5ecd5e1)\n'
+  expect(String((await call($, 'gitlab_link', { mr: 'grp/app!7' })).result)).toContain('app!7 · opened')
+})
+
+test('a glab too old for a link restored from the store pauses its checks with the update hint', async ($, on) => {
+  const g = fakeGitlab()
+  g.version = 'glab 1.78.2 (8a0c3e1)\n'
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const w = world(on, g, {
+    's1:/tmp/test-session.jsonl': {
+      savedAt: 900_000,
+      links: {
+        'gl.example.com:8443/grp/app!7': {
+          key: 'gl.example.com:8443/grp/app!7', host: 'gl.example.com:8443', project: 'grp/app', iid: 7,
+          arms: [], snap: null, fired: {}, noteSince: null, nextCheckAt: 0, linkedAt: '2026-11-25T00:00:00.000Z',
+        },
+      },
+      health: {}, pendingWake: [], quiet: [],
+    },
+  })
+  await start($)
+  await clock.advance(16_000)
+  expect(w.wakes.length).toBe(0)
+  await $.prompt.submit(typed('anything new?'))
+  expect(w.contexts.at(-1)?.join('\n')).toContain('checks are paused. glab 1.79 or later is required, found 1.78.2: update glab')
+  expect(String((await call($, 'gitlab_list_links', {})).result))
+    .toContain('checks paused for 0 min (outdated: glab 1.79 or later is required, found 1.78.2) — update glab, or set glabPath')
 })
 
 test('defaultProject names the project for !N outside a repository, with defaultGroup in front', { options: { defaultGroup: 'grp', defaultProject: 'app' } }, async ($, on) => {
