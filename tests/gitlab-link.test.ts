@@ -20,6 +20,7 @@ type Fake = {
   approvals?: { approved: boolean; approved_by: { user: { username: string } }[] }
   deployments?: { sha: string; status: string }[]
   calls: string[]
+  runs: { argv: string[]; init?: { cwd?: string; env?: Record<string, string> } }[]
   /** Paths containing the key answer with this glab error. */
   refuse?: Record<string, string>
   commits?: Record<string, { parent_ids: string[] }>
@@ -43,7 +44,7 @@ function fakeGitlab(): Fake {
       merge_commit_sha: null, squash_commit_sha: null,
       head_pipeline: { id: 11, sha: 'c2', status: 'running', web_url: 'https://gl/p/11' },
     },
-    notes: [], failedJobs: [], pipelines: [], jobs: {}, ancestors: {}, down: null, calls: [],
+    notes: [], failedJobs: [], pipelines: [], jobs: {}, ancestors: {}, down: null, calls: [], runs: [],
   }
 }
 
@@ -59,9 +60,10 @@ function world(on: On, g: Fake, store?: Record<string, unknown>) {
   mock.store(on, store)
   const wakes: string[] = []
   const contexts: string[][] = []
-  on('process.run', ((_: unknown, e: { argv: string[] }) => {
-    const path = e.argv[2] ?? ''
+  on('process.run', ((_: unknown, e: Fake['runs'][number]) => {
+    const path = e.argv.at(-1) ?? ''
     g.calls.push(path)
+    g.runs.push(e)
     if (g.missing) return { deny: 'spawn glab ENOENT' }
     if (g.bareError) return { value: { exitCode: 0, stdout: '', stderr: '   ERROR  \n', isStdoutTruncated: false, isStderrTruncated: false } }
     if (g.noLogin) return path === 'user' ? bad('glab: 401 Unauthorized (HTTP 401)') : bad('glab: 404 Not Found (HTTP 404)')
@@ -324,7 +326,9 @@ test('group/project!N outside a repository takes the host from GITLAB_HOST', asy
   await start($)
   const r = await call($, 'gitlab_link', { mr: 'grp/app!7' })
   expect(String(r.result)).toContain('app!7 · opened')
-  expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
+  const run = g.runs.find(x => x.argv.at(-1) === 'projects/grp%2Fapp/merge_requests/7')
+  expect(run?.argv.slice(1)).toEqual(['api', 'projects/grp%2Fapp/merge_requests/7'])
+  expect(run?.init).toMatchObject({ cwd: '/', env: { GITLAB_HOST: 'gl.example.com:8443' } })
 })
 
 test('defaultGroup fills in a project named without its group', { options: { defaultGroup: 'grp' } }, async ($, on) => {
@@ -334,7 +338,9 @@ test('defaultGroup fills in a project named without its group', { options: { def
   world(on, g)
   await start($)
   expect(String((await call($, 'gitlab_link', { mr: 'app!7' })).result)).toContain('app!7 · opened')
-  expect(g.calls).toContain('projects/grp%2Fapp/merge_requests/7')
+  const run = g.runs.find(x => x.argv.at(-1) === 'projects/grp%2Fapp/merge_requests/7')
+  expect(run?.argv.slice(1)).toEqual(['api', '--hostname', 'gl.example.com', 'projects/grp%2Fapp/merge_requests/7'])
+  expect(run?.init?.env?.GITLAB_HOST).toBe(undefined)
 })
 
 test('a project named without its group, and no defaultGroup, says how to fix it', async ($, on) => {
