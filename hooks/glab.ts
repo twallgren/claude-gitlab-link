@@ -73,8 +73,9 @@ export function setupHint(kind: FailKind, host: string): string | null {
 export const enc = (project: string) => encodeURIComponent(project)
 
 /**
- * GET one API path on a host. The host is passed as GITLAB_HOST, which accepts
- * a port (glab's --hostname does not).
+ * GET one API path on a host, passed as --hostname: inside a checkout glab ignores
+ * GITLAB_HOST for the checkout's host. A host with a port, which --hostname refuses,
+ * goes as GITLAB_HOST to a glab run outside any checkout.
  */
 export async function api<T>(
   $: EngineInterface,
@@ -95,11 +96,13 @@ async function apiOnce<T>(
   glabPath: string,
 ): Promise<ApiResult<T>> {
   let lastStartError = ''
+  const hasPort = host.includes(':')
   for (const bin of await glabCandidates(glabPath)) {
     let run
     try {
-      run = await $.process.run([bin, 'api', path], {
-        env: { GITLAB_HOST: host, NO_COLOR: '1', GLAB_CHECK_UPDATE: 'false' },
+      run = await $.process.run(hasPort ? [bin, 'api', path] : [bin, 'api', '--hostname', host, path], {
+        env: { ...(hasPort && { GITLAB_HOST: host }), NO_COLOR: '1', GLAB_CHECK_UPDATE: 'false' },
+        ...(hasPort && { cwd: '/' }),
         timeoutMs: 30_000,
       })
     } catch (err) {
