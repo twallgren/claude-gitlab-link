@@ -140,7 +140,9 @@ async function hostFailed($: EngineInterface, rt: Runtime, host: string, kind: s
   const isPersonal = needsPerson(kind as FailKind)
   if (isPersonal && !h.hasNotified) {
     h.hasNotified = true
-    const what = kind === 'auth' ? `glab's login to ${host} was rejected` : 'glab could not be started'
+    const what = kind === 'auth' ? `glab's login to ${host} was rejected`
+      : kind === 'outdated' ? 'glab is too old'
+      : 'glab could not be started'
     void $.ui.notify(`${what}. Checks resume once a call succeeds.`, { title: 'gitlab-link' })
     // The desktop app shows no notification from a mod: tell the model on its next turn too.
     const help = setupHelp(kind as FailKind, host)

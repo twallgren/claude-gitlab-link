@@ -21,7 +21,7 @@ gitlab-link does the checking itself, inside Claude Code, and costs no model tok
 
 ## Quick start
 
-1. Install [glab](https://gitlab.com/gitlab-org/cli) and log in to your GitLab: `glab auth login --hostname gitlab.example.com`.
+1. Install [glab](https://gitlab.com/gitlab-org/cli) 1.79 or later and log in to your GitLab: `glab auth login --hostname gitlab.example.com`.
 2. Install the mod (see [Install](#install)).
 3. In a session, ask Claude to link an MR and set a wake on it, for example: *"Link !42 and wake me when its pipeline finishes."* Claude calls `gitlab_link` and `gitlab_wake_on`, which answer with the MR's status:
 
@@ -52,7 +52,7 @@ You can also link from the prompt yourself: `/gitlab-link <MR or issue>` links o
 
 ## Install
 
-Requires [glab](https://gitlab.com/gitlab-org/cli), installed and logged in to each GitLab host you use. Built and tested on Claude Code 2.1.330. Mods are a new part of Claude Code, so a later release may need an update.
+Requires [glab](https://gitlab.com/gitlab-org/cli) 1.79 or later, installed and logged in to each GitLab host you use. Built and tested on Claude Code 2.1.330. Mods are a new part of Claude Code, so a later release may need an update.
 
 At the prompt of a Claude Code terminal session:
 
@@ -214,7 +214,7 @@ A merged or closed MR that stays linked with no one-time wake on it is checked l
 - Retries back off from 1 minute up to 10, and the band shows the outage.
 - Nothing is lost. Each check compares GitLab with the last state it read, so the first check after recovery catches up on everything.
 - If a one-time wake is pending, the session gets one wake once the outage has lasted an hour.
-- A rejected glab login or a missing glab sends you a desktop notification instead of waking the session, since only you can fix those.
+- A rejected glab login, or a missing or outdated glab, sends you a desktop notification instead of waking the session, since only you can fix those.
 - An outage is a host that stops answering. When one MR's checks fail while the host still answers, only that MR is retried less often, it shows `checks failing`, and a session with a one-time wake on it is woken once if that lasts an hour.
 - An MR that returns 404 is unlinked, once a second request confirms glab's login still works. One that returns 403 stays linked and the session is told once.
 
@@ -258,7 +258,7 @@ When a log passes `logMaxKB` it is copied to `<session>.1.jsonl` (replacing the 
 
 ## Troubleshooting
 
-If glab is missing or not logged in, linking and adding a one-time wake are refused with the steps to fix it, and nothing is left linked. Claude passes those steps on, and can offer to install glab. Logging in is yours to do, because it uses your token. If a login fails later, for example because a token expired, checks pause without waking the session. The band shows the fix command, and Claude is told on its next turn.
+If glab is missing, too old or not logged in, linking and adding a one-time wake are refused with the steps to fix it, and nothing is left linked. Claude passes those steps on, and can offer to install glab. Logging in is yours to do, because it uses your token. If a login fails later, for example because a token expired, checks pause without waking the session. The band shows the fix command, and Claude is told on its next turn.
 
 - **glab not found.** The desktop app often starts without your shell's `PATH`. Install glab (`brew install glab` on macOS), or set `glabPath` to its full path (`which glab`).
 - **Not logged in, or login rejected.** Run `glab auth login --hostname <host>`, then `glab auth status`. For a host with a port, keep the port: `glab auth login --hostname gitlab.example.com:8443`.

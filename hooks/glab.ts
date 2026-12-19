@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { log } from './log'
 
-export type FailKind = 'auth' | 'forbidden' | 'notfound' | 'network' | 'server' | 'missing' | 'other'
+export type FailKind = 'auth' | 'forbidden' | 'notfound' | 'network' | 'server' | 'missing' | 'outdated' | 'other'
 
 export type ApiResult<T> =
   | { ok: true; data: T }
@@ -11,12 +11,48 @@ export type ApiResult<T> =
 
 const FALLBACK_PATHS = ['/opt/homebrew/bin/glab', '/usr/local/bin/glab', '/usr/bin/glab']
 
-let resolvedGlab: string | null = null
+/** glab 1.79 added `glab auth status --all`; since then `auth status` alone reports only the default host when one is set. */
+const MIN_GLAB = [1, 79] as const
+const MIN_GLAB_TEXT = MIN_GLAB.join('.')
 
-/** Which glab to run: the configured one, else the usual install folders. */
-async function glabCandidates(configured: string): Promise<string[]> {
-  if (resolvedGlab) return [resolvedGlab]
-  return configured === 'glab' ? ['glab', ...FALLBACK_PATHS] : [configured]
+let resolvedGlab: string | null = null
+/** The version of the glab refused as too old, for the setup help. */
+let outdatedGlab = ''
+
+/**
+ * Which glab to run: the configured one, else the first of the usual install folders
+ * that starts and is not older than MIN_GLAB. Kept once found.
+ */
+export async function resolveGlab($: EngineInterface, configured: string): Promise<ApiResult<string>> {
+  if (resolvedGlab) return { ok: true, data: resolvedGlab }
+  let lastStartError = ''
+  let tooOld = ''
+  for (const bin of configured === 'glab' ? ['glab', ...FALLBACK_PATHS] : [configured]) {
+    let run
+    try {
+      run = await $.process.run([bin, 'version'], {
+        env: { NO_COLOR: '1', GLAB_CHECK_UPDATE: 'false' },
+        timeoutMs: 30_000,
+      })
+    } catch (err) {
+      lastStartError = String(err)
+      continue // could not start this candidate; try the next
+    }
+    // `glab 1.135.0 (<commit>)`. A build that prints no version is taken as new enough.
+    const v = `${run.stdout}\n${run.stderr}`.match(/\b(\d+)\.(\d+)\.\d+/)
+    const [major, minor] = [Number(v?.[1]), Number(v?.[2])]
+    if (v && (major < MIN_GLAB[0] || (major === MIN_GLAB[0] && minor < MIN_GLAB[1]))) {
+      tooOld ||= v[0]
+      continue
+    }
+    resolvedGlab = bin
+    return { ok: true, data: bin }
+  }
+  if (tooOld) {
+    outdatedGlab = tooOld
+    return { ok: false, kind: 'outdated', detail: `glab ${MIN_GLAB_TEXT} or later is required, found ${tooOld}` }
+  }
+  return { ok: false, kind: 'missing', detail: `glab could not be started (${lastStartError.slice(0, 200)})` }
 }
 
 /** Sorts glab's stderr into the failures the mod treats differently. */
@@ -40,10 +76,17 @@ export function classify(stderr: string): FailKind {
 }
 
 /** Whether a failure is one only the person can fix (no retry will help). */
-export const needsPerson = (kind: FailKind) => kind === 'missing' || kind === 'auth'
+export const needsPerson = (kind: FailKind) => kind === 'missing' || kind === 'outdated' || kind === 'auth'
 
-/** What to do about glab being missing or not logged in, for the model to pass on. */
+/** What to do about glab being missing, too old or not logged in, for the model to pass on. */
 export function setupHelp(kind: FailKind, host: string): string | null {
+  if (kind === 'outdated') {
+    return [
+      `glab ${MIN_GLAB_TEXT} or later is required, found ${outdatedGlab}: update glab, the GitLab CLI this mod makes every GitLab call through.`,
+      'On macOS `brew upgrade glab`; other systems: https://gitlab.com/gitlab-org/cli#installation.',
+      "If a newer glab is installed elsewhere, set the mod's glabPath option to its full path.",
+    ].join(' ')
+  }
   if (kind === 'missing') {
     return [
       'glab, the GitLab CLI this mod makes every GitLab call through, is not installed or not on the PATH Claude Code sees.',
@@ -65,6 +108,7 @@ export function setupHelp(kind: FailKind, host: string): string | null {
 /** One short line for the band. */
 export function setupHint(kind: FailKind, host: string): string | null {
   if (kind === 'missing') return 'install glab, or set glabPath'
+  if (kind === 'outdated') return 'update glab, or set glabPath'
   if (kind === 'auth') return `run: glab auth login --hostname ${host}`
   return null
 }
@@ -95,41 +139,37 @@ async function apiOnce<T>(
   path: string,
   glabPath: string,
 ): Promise<ApiResult<T>> {
-  let lastStartError = ''
+  const glab = await resolveGlab($, glabPath)
+  if (!glab.ok) return glab
   const hasPort = host.includes(':')
-  for (const bin of await glabCandidates(glabPath)) {
-    let run
-    try {
-      run = await $.process.run(hasPort ? [bin, 'api', path] : [bin, 'api', '--hostname', host, path], {
-        env: { ...(hasPort && { GITLAB_HOST: host }), NO_COLOR: '1', GLAB_CHECK_UPDATE: 'false' },
-        ...(hasPort && { cwd: '/' }),
-        timeoutMs: 30_000,
-      })
-    } catch (err) {
-      const text = String(err)
-      if (/still running|timed? ?out/i.test(text)) {
-        return { ok: false, kind: 'network', detail: 'glab timed out after 30s' }
-      }
-      lastStartError = text
-      continue // could not start this candidate; try the next
+  let run
+  try {
+    run = await $.process.run(hasPort ? [glab.data, 'api', path] : [glab.data, 'api', '--hostname', host, path], {
+      env: { ...(hasPort && { GITLAB_HOST: host }), NO_COLOR: '1', GLAB_CHECK_UPDATE: 'false' },
+      ...(hasPort && { cwd: '/' }),
+      timeoutMs: 30_000,
+    })
+  } catch (err) {
+    const text = String(err)
+    if (/still running|timed? ?out/i.test(text)) {
+      return { ok: false, kind: 'network', detail: 'glab timed out after 30s' }
     }
-    resolvedGlab = bin
-    if (run.exitCode === 0) {
-      try {
-        return { ok: true, data: JSON.parse(run.stdout) as T }
-      } catch {
-        // glab answers a host it has no login for with a bare ERROR and exit 0.
-        const said = `${run.stdout}\n${run.stderr}`
-        if (/\berror\b/i.test(said)) {
-          return { ok: false, kind: 'auth', detail: `glab has no login for ${host}` }
-        }
-        return { ok: false, kind: 'other', detail: `unreadable reply from ${path}` }
-      }
-    }
-    const stderr = (run.stderr || run.stdout).trim().split('\n').slice(-3).join(' ')
-    return { ok: false, kind: classify(stderr), detail: stderr.slice(0, 300) }
+    return { ok: false, kind: 'missing', detail: `glab could not be started (${text.slice(0, 200)})` }
   }
-  return { ok: false, kind: 'missing', detail: `glab could not be started (${lastStartError.slice(0, 200)})` }
+  if (run.exitCode === 0) {
+    try {
+      return { ok: true, data: JSON.parse(run.stdout) as T }
+    } catch {
+      // glab answers a host it has no login for with a bare ERROR and exit 0.
+      const said = `${run.stdout}\n${run.stderr}`
+      if (/\berror\b/i.test(said)) {
+        return { ok: false, kind: 'auth', detail: `glab has no login for ${host}` }
+      }
+      return { ok: false, kind: 'other', detail: `unreadable reply from ${path}` }
+    }
+  }
+  const stderr = (run.stderr || run.stdout).trim().split('\n').slice(-3).join(' ')
+  return { ok: false, kind: classify(stderr), detail: stderr.slice(0, 300) }
 }
 
 const selfNames = new Map<string, string>()
